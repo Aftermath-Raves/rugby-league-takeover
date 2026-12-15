@@ -10,7 +10,7 @@ function getFileIcon(accept) {
   return File;
 }
 
-export default function MediaUploader({ label, accept = "image/*,video/*", onUploaded }) {
+export default function MediaUploader({ label, accept = "image/*,video/*", onUploaded, onUploadingChange, disabled = false }) {
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [dragOver, setDragOver] = useState(false);
@@ -21,8 +21,17 @@ export default function MediaUploader({ label, accept = "image/*,video/*", onUpl
   const FileIcon = getFileIcon(accept);
   const { pickMedia, isNative } = useNativeCamera();
 
+  // The native camera helper only returns photos. Video uploads need the OS file picker.
+  const useCamera = isNative && accept !== "video/*";
+
   const upload = useCallback(async (file) => {
-    if (!file) return;
+    if (!file || uploading || disabled) return;
+    if (accept === "video/*" && file.type && !file.type.startsWith("video/")) {
+      setStatus("error");
+      setErrorMessage("Choose a video file.");
+      return;
+    }
+    onUploadingChange?.(true);
     setUploading(true);
     setFileName(file.name);
     setStatus(null);
@@ -41,7 +50,7 @@ export default function MediaUploader({ label, accept = "image/*,video/*", onUpl
       clearInterval(progressInterval);
       setProgress(100);
       setStatus("success");
-      onUploaded(file_url);
+      onUploaded(file_url, file);
       setTimeout(() => { setStatus(null); setProgress(0); setFileName(""); }, 2500);
     } catch (error) {
       clearInterval(progressInterval);
@@ -50,8 +59,9 @@ export default function MediaUploader({ label, accept = "image/*,video/*", onUpl
       setProgress(0);
     } finally {
       setUploading(false);
+      onUploadingChange?.(false);
     }
-  }, [onUploaded]);
+  }, [accept, disabled, onUploaded, onUploadingChange, uploading]);
 
   const handleDrop = useCallback((e) => {
     e.preventDefault();
@@ -71,7 +81,7 @@ export default function MediaUploader({ label, accept = "image/*,video/*", onUpl
   }, []);
 
   const handleNativeClick = async (e) => {
-    if (isNative) {
+    if (useCamera) {
       e.preventDefault();
       if (uploading) return;
       const file = await pickMedia({ accept });
@@ -89,12 +99,22 @@ export default function MediaUploader({ label, accept = "image/*,video/*", onUpl
 
       {/* Drop zone */}
       <div
+        role="button"
+        tabIndex={disabled || uploading ? -1 : 0}
+        aria-label={label || "Upload file"}
+        aria-disabled={disabled || uploading}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            event.currentTarget.click();
+          }
+        }}
         onDrop={handleDrop}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onClick={(e) => {
-          if (uploading) return;
-          if (isNative) {
+          if (disabled || uploading || e.target === inputRef.current) return;
+          if (useCamera) {
             handleNativeClick(e);
           } else {
             inputRef.current?.click();
@@ -107,7 +127,8 @@ export default function MediaUploader({ label, accept = "image/*,video/*", onUpl
             ? "border-primary bg-primary/5 scale-[1.01]"
             : "border-border/60 hover:border-primary/30 hover:bg-muted/10"
           }
-          ${uploading ? "pointer-events-none" : ""}
+          ${disabled || uploading ? "pointer-events-none" : ""}
+          ${disabled ? "opacity-50" : ""}
         `}
       >
         {/* Progress bar overlay */}
@@ -195,13 +216,13 @@ export default function MediaUploader({ label, accept = "image/*,video/*", onUpl
           </div>
         </div>
 
-        {!isNative && (
+        {!useCamera && (
           <input
             ref={inputRef}
             type="file"
             accept={accept}
-            disabled={uploading}
-            onChange={(e) => upload(e.target.files?.[0])}
+            disabled={disabled || uploading}
+            onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }}
             className="hidden"
           />
         )}

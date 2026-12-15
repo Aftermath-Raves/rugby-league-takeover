@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -7,19 +7,12 @@ import { appParams } from "@/lib/app-params";
 import { ArrowLeft, Images, Play, ExternalLink, X, ChevronLeft, ChevronRight, Camera, Film, Maximize2 } from "lucide-react";
 import BackgroundVideo, { DEFAULT_BACKGROUND_VIDEO_SOURCES } from "@/components/public/BackgroundVideo";
 import { hideBrokenImage } from "@/lib/img-fallback";
+import { localGalleryPoster } from "@/lib/gallery-posters";
+import { galleryFrameUrl, galleryMedia } from "@/lib/gallery-media";
 import { safeUserHref } from "@/lib/safe-url";
 import { lightImpact, selectionChanged } from "@/lib/native/haptics";
 import "@/components/public/editorial.css";
-
-function getYoutubeId(url) {
-  const match = url?.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]+)/);
-  return match ? match[1] : null;
-}
-
-function getYoutubeThumbnail(url) {
-  const id = getYoutubeId(url);
-  return id ? `https://img.youtube.com/vi/${id}/hqdefault.jpg` : null;
-}
+import "@/components/public/gallery-posters.css";
 
 const YoutubeIcon = ({ className }) => <svg className={className} viewBox="0 0 24 24" fill="currentColor"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.5 31.5 0 0 0 0 12a31.5 31.5 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1C4.5 20.5 12 20.5 12 20.5s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.5 31.5 0 0 0 24 12a31.5 31.5 0 0 0-.5-5.8zM9.7 15.5V8.5l6.3 3.5-6.3 3.5z"/></svg>;
 const FacebookIcon = ({ className }) => <svg className={className} viewBox="0 0 24 24" fill="currentColor"><path d="M24 12.07C24 5.4 18.63 0 12 0S0 5.4 0 12.07C0 18.1 4.39 23.1 10.13 24v-8.44H7.08v-3.49h3.04V9.41c0-3.02 1.8-4.7 4.54-4.7 1.31 0 2.68.24 2.68.24v2.97h-1.5c-1.5 0-1.96.93-1.96 1.89v2.26h3.32l-.53 3.5h-2.8V24C19.62 23.1 24 18.1 24 12.07z"/></svg>;
@@ -36,25 +29,66 @@ function MediaBadge({ type }) {
   );
 }
 
-function getThumb(item) {
-  if (item.thumbnail_url) return item.thumbnail_url;
-  if (item.media_type === "photo") return item.media_url;
-  if (item.media_type === "youtube") return getYoutubeThumbnail(item.embed_url);
-  return null;
+// Tiles, the lightbox filmstrip and the full player share the same fallbacks.
+// A failed custom poster must never hide a valid still from the same clip.
+function useArtwork(item, fullSize = false) {
+  const media = galleryMedia(item, localGalleryPoster);
+  const [failed, setFailed] = useState([]);
+  const sources = fullSize && item.media_type === "photo"
+    ? [media.source, ...media.posters] : media.posters;
+  const poster = sources.find(src => src && !failed.includes(src));
+  const rejectPoster = (event) => {
+    hideBrokenImage(event);
+    setFailed(list => list.includes(poster) ? list : [...list, poster]);
+  };
+  return { ...media, poster, rejectPoster, retryPoster: () => setFailed([]) };
+}
+
+function FilmstripImage({ item }) {
+  const { poster, rejectPoster } = useArtwork(item);
+  return poster ? (
+    <img key={poster} className="absolute inset-0 h-full w-full object-cover" src={poster} alt="" onError={rejectPoster} />
+  ) : null;
 }
 
 function GalleryCard({ item, onClick, index }) {
-  const thumb = getThumb(item);
+  const { poster, rejectPoster, upload } = useArtwork(item);
   const title = item.title || item.event_label || TYPE_LABELS[item.media_type];
   const video = useRef(null);
-  const stopPreview = () => video.current?.pause();
+  const hovering = useRef(false);
+  const [showFrame, setShowFrame] = useState(false);
+
+  // Static posters paint on iOS even when WebKit refuses to buffer a frame.
+  // Future uploads without a poster can still show a frame if decoding works.
+  // Never start every video in a long gallery or require playback on scroll.
+  useEffect(() => {
+    const node = video.current;
+    if (!node || poster || !upload || navigator.connection?.saveData || !window.IntersectionObserver) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      if (node.hasAttribute("src")) return;
+      node.preload = "metadata";
+      node.src = galleryFrameUrl(upload);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [upload, poster]);
+
+  const stopPreview = () => {
+    hovering.current = false;
+    video.current?.pause();
+    if (poster) setShowFrame(false);
+  };
   const preview = (event) => {
     if (!video.current || event.pointerType !== "mouse" || navigator.connection?.saveData) return;
     if (!window.matchMedia("(hover: hover) and (prefers-reduced-motion: no-preference)").matches) return;
     try { if (localStorage.getItem("rlt_bg_video_paused") === "1") return; } catch { return; }
     // No looping preview or audio. The full player still requires a click.
+    hovering.current = true;
+    if (!video.current.hasAttribute("src")) video.current.src = upload;
     video.current.muted = true;
-    video.current.play()?.catch(() => {});
+    video.current.play()?.catch(stopPreview);
   };
   return (
     <button
@@ -67,38 +101,47 @@ function GalleryCard({ item, onClick, index }) {
       onPointerCancel={stopPreview}
       onClick={() => { stopPreview(); lightImpact(); onClick(); }}
     >
-      {item.media_type === "photo" ? (
-        <Images className="absolute inset-0 -z-20 m-auto h-12 w-12 stroke-1 text-muted-foreground/50" />
-      ) : (
-        <span className="absolute inset-0 -z-20 bg-gradient-to-br from-primary/25 via-card to-accent/15" />
-      )}
-      {thumb ? (
+      <span className="rlt-gallery-backing" aria-hidden="true">
+        {item.media_type === "photo" ? <Images size={32} /> : <img src="/icons/icon-192.png" alt="" />}
+      </span>
+      {poster && (
         <img
-          src={thumb}
+          key={poster}
+          src={poster}
           alt=""
           loading={index === 0 ? "eager" : "lazy"}
           decoding="async"
-          onError={hideBrokenImage}
-          className="absolute inset-0 -z-10 h-full w-full object-cover"
+          onError={rejectPoster}
+          className="rlt-gallery-still absolute inset-0 h-full w-full object-cover"
         />
-      ) : item.media_type === "video" && item.media_url ? (
+      )}
+      {upload && (!poster || window.matchMedia("(any-hover: hover)").matches) && (
         <video
           ref={video}
-          src={item.media_url}
+          onLoadedData={(event) => {
+            if (!poster && event.currentTarget.readyState >= 2) setShowFrame(true);
+          }}
+          onPlaying={() => {
+            if (hovering.current) setShowFrame(true);
+            else stopPreview();
+          }}
+          onError={() => setShowFrame(false)}
+          onEnded={stopPreview}
           onTimeUpdate={(event) => {
             if (event.currentTarget.currentTime >= 4) {
               stopPreview();
               event.currentTarget.currentTime = 0;
             }
           }}
-          preload="metadata"
+          preload="none"
           muted
           playsInline
           aria-hidden="true"
-          className="absolute inset-0 -z-10 h-full w-full object-cover"
+          data-frame={showFrame}
+          className="rlt-gallery-preview absolute inset-0 h-full w-full object-cover"
         />
-      ) : null}
-      <span className="absolute left-2 top-2 md:left-3 md:top-3">
+      )}
+      <span className="rlt-gallery-tag absolute left-2 top-2 md:left-3 md:top-3">
         <MediaBadge type={item.media_type} />
       </span>
       {item.media_type === "photo" ? (
@@ -123,14 +166,15 @@ function GalleryCard({ item, onClick, index }) {
 function Media({ item, onStep }) {
   const [failed, setFailed] = useState(false);
   const start = useRef(null);
-  const ytId = item.media_type === "youtube" && getYoutubeId(item.embed_url);
+  const { source, upload, youtubeId: ytId, poster, rejectPoster, retryPoster } = useArtwork(item, true);
   const facebook = item.media_type === "facebook" && safeUserHref(item.embed_url);
-  if (!failed && item.media_type === "photo" && item.media_url) {
+  if (item.media_type === "photo" && poster) {
     return (
       <img
-        src={item.media_url}
+        key={poster}
+        src={poster}
         alt={item.title || item.event_label || "Event photo"}
-        onError={() => setFailed(true)}
+        onError={rejectPoster}
         className="h-full w-full [touch-action:pan-y_pinch-zoom] object-contain"
         onTouchStart={(event) => { start.current = event.touches.length === 1 ? event.touches[0] : null; }}
         onTouchCancel={() => { start.current = null; }}
@@ -144,16 +188,21 @@ function Media({ item, onStep }) {
       />
     );
   }
-  if (!failed && item.media_type === "video" && item.media_url) {
+  if (!failed && upload) {
     return (
-      <video
-        src={item.media_url}
-        onError={() => setFailed(true)}
-        poster={item.thumbnail_url || undefined}
-        aria-label={item.title || "Event video"}
-        controls autoPlay playsInline preload="metadata"
-        className="h-full w-full object-contain"
-      />
+      <>
+        {/* The native poster attribute doesn't fire an image error on the player.
+            Probe the same cached URL so a bad thumbnail can advance to a local still. */}
+        {poster && <img key={poster} src={poster} alt="" hidden onError={rejectPoster} />}
+        <video
+          src={upload}
+          onError={() => setFailed(true)}
+          poster={poster}
+          aria-label={item.title || "Event video"}
+          controls autoPlay playsInline preload="metadata"
+          className="h-full w-full object-contain"
+        />
+      </>
     );
   }
   if (ytId) {
@@ -177,7 +226,9 @@ function Media({ item, onStep }) {
   return (
     <div role="status" className="text-center">
       <p className="mb-3 text-sm">This item couldn’t be loaded.</p>
-      {failed && <button type="button" className="rlt-read-link" onClick={() => setFailed(false)}>Try again</button>}
+      {(failed || (item.media_type === "photo" && source)) && (
+        <button type="button" className="rlt-read-link" onClick={() => { setFailed(false); retryPoster(); }}>Try again</button>
+      )}
     </div>
   );
 }
@@ -242,7 +293,6 @@ function MediaLightbox({ items, index, onClose, onSelect: selectItem }) {
             <nav className="rlt-lightbox-strip mx-auto flex shrink-0 items-center justify-center gap-1 [@media(max-height:490px)]:hidden" aria-label="Jump to an item">
               {items.slice(firstThumb, firstThumb + 5).map((entry, offset) => {
                 const n = firstThumb + offset;
-                const thumb = getThumb(entry);
                 return (
                   <button
                     type="button"
@@ -253,7 +303,7 @@ function MediaLightbox({ items, index, onClose, onSelect: selectItem }) {
                     className={`relative grid h-11 w-11 place-items-center overflow-hidden rounded-md border-2 text-sm sm:w-16 ${n === index ? "border-accent" : "border-transparent opacity-65 hover:opacity-100"}`}
                   >
                     {n + 1}
-                    {thumb && <img className="absolute inset-0 h-full w-full object-cover" src={thumb} alt="" onError={hideBrokenImage} />}
+                    <FilmstripImage item={entry} />
                   </button>
                 );
               })}
@@ -378,7 +428,7 @@ export default function Gallery() {
         ) : (
           <div className="rlt-photo-grid grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-3 xl:grid-cols-4">
             {filtered.map((item, index) => (
-              <GalleryCard key={item.id} index={index} item={item} onClick={() => setSelectedId(item.id)} />
+              <GalleryCard key={JSON.stringify([item.id, item.media_url, item.embed_url, item.thumbnail_url])} index={index} item={item} onClick={() => setSelectedId(item.id)} />
             ))}
           </div>
         )}

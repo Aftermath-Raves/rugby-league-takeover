@@ -37,11 +37,12 @@ function StatCard({ stat, isInView }) {
 
   return (
     <div className="flex min-w-0 flex-col-reverse items-center justify-center gap-2 px-2 py-4 text-center sm:px-4 sm:py-6">
-      <dt className="flex flex-col items-center gap-2 text-xs font-semibold text-muted-foreground sm:flex-row sm:text-sm">
+      <dt className="flex min-w-0 max-w-full flex-col items-center gap-2 text-xs font-semibold text-muted-foreground sm:flex-row sm:text-sm">
         <Icon className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-        {stat.label}
+        <span className="min-w-0 [overflow-wrap:anywhere]">{stat.label}</span>
       </dt>
-      <dd className="font-display text-[clamp(1.5rem,5vw,3.5rem)] leading-tight tabular-nums tracking-tight text-accent">
+      <dd className={"font-display leading-tight tabular-nums tracking-tight text-accent " +
+        (stat.value >= 1000000 ? "text-[clamp(1.5rem,4vw,3.25rem)]" : "text-[clamp(1.5rem,5vw,3.5rem)]")}>
         <span aria-hidden="true">{(reduce ? stat.value : count).toLocaleString()}{stat.suffix}</span>
         <span className="sr-only">{stat.value.toLocaleString()}{stat.suffix}</span>
       </dd>

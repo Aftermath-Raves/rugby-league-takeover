@@ -1,0 +1,30 @@
+/* Keep stills in the visible stacking context. A WebKit video without a
+   decoded frame must never cover the image or its club-art fallback. */
+.rlt-photo-grid .rlt-gallery-backing {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  color: #adc0db;
+  background:
+    linear-gradient(122deg, transparent 51%, #f2b34b2b 51% 54%, transparent 54% 57%, #df56342e 57% 64%, transparent 64%),
+    radial-gradient(ellipse at 80% 32%, #324777, #15223d 55%, #0b1225);
+}
+.rlt-gallery-backing img {
+  position: absolute;
+  right: -3%;
+  top: 5%;
+  height: 95%;
+  width: 49%;
+  object-fit: contain;
+  opacity: .76;
+  transform: rotate(-12deg);
+}
+.rlt-photo-grid .rlt-gallery-still { z-index: 1; }
+.rlt-photo-grid .rlt-gallery-preview { z-index: 2; opacity: 0; pointer-events: none; }
+.rlt-photo-grid .rlt-gallery-preview[data-frame="true"] { opacity: 1; }
+.rlt-photo-grid .rlt-photo-tile::before { z-index: 3; }
+.rlt-photo-grid :is(.rlt-gallery-tag, .rlt-photo-label, .rlt-photo-play, .rlt-photo-expand) { z-index: 4; }

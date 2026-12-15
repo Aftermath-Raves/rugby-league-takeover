@@ -1,6 +1,8 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { base44 } from "@/api/base44Client";
 import { Textarea } from "@/components/ui/textarea";
+import { AtSign, Bold, Italic } from "lucide-react";
+import { selectionChanged } from "@/lib/native/haptics";
 import EmojiPicker from "./EmojiPicker";
 
 // Turn a display name into an @handle-safe token (matches the email-local-part
@@ -18,9 +20,12 @@ export const toHandle = (name) =>
 // the participants already visible in the thread — so mentions work immediately
 // even before the function is deployed. Controlled via value/onChange; all other
 // props pass through to the textarea.
-export default function MentionTextarea({ value, onChange, people = [], ...props }) {
+export default function MentionTextarea({ value, onChange, people = [], formatting = false, onKeyDown, onBlur, ...props }) {
   const ref = useRef(null);
   const timer = useRef(null);
+  const searchId = useRef(0);
+  const listId = useId();
+  const [active, setActive] = useState(0);
   const [suggestions, setSuggestions] = useState([]);
   const [open, setOpen] = useState(false);
   const [token, setToken] = useState(null); // { start, text }
@@ -49,18 +54,32 @@ export default function MentionTextarea({ value, onChange, people = [], ...props
     return out;
   };
 
+  useEffect(() => () => {
+    clearTimeout(timer.current);
+    searchId.current += 1;
+  }, []);
+
+  const close = () => {
+    clearTimeout(timer.current);
+    searchId.current += 1;
+    setOpen(false);
+  };
+
   const runSearch = (q) => {
     clearTimeout(timer.current);
+    setOpen(false);
+    const id = ++searchId.current;
     timer.current = setTimeout(async () => {
       // Always have local results ready; merge backend on top when available.
       const local = localMatches(q);
       let backend = [];
       try {
         const res = await base44.functions.invoke("searchUsers", { q });
-        backend = res?.data?.users || [];
+        backend = Array.isArray(res?.data?.users) ? res.data.users : [];
       } catch {
         backend = [];
       }
+      if (id !== searchId.current) return;
       const seen = new Set();
       const merged = [];
       for (const u of [...backend, ...local]) {
@@ -68,69 +87,118 @@ export default function MentionTextarea({ value, onChange, people = [], ...props
         seen.add(u.handle);
         merged.push(u);
       }
+      setActive(0);
       setSuggestions(merged.slice(0, 8));
       setOpen(merged.length > 0);
     }, 150);
   };
 
-  const handleChange = (e) => {
-    const text = e.target.value;
+  const updateSuggestions = (text, caret) => {
+    const next = detect(text, caret);
+    setToken(next);
+    if (next) runSearch(next.text);
+    else close();
+  };
+
+  const write = (text, start, end = start) => {
+    close();
     onChange(text);
-    const t = detect(text, e.target.selectionStart);
-    setToken(t);
-    if (t) runSearch(t.text);
-    else setOpen(false);
-  };
-
-  const insert = (user) => {
-    if (!token) return;
-    const text = value || "";
-    const before = text.slice(0, token.start);
-    const after = text.slice(token.start + 1 + token.text.length);
-    onChange(`${before}@${user.handle} ${after}`);
-    setOpen(false);
-    setToken(null);
-    requestAnimationFrame(() => ref.current?.focus());
-  };
-
-  // Insert an emoji at the caret (or append if the caret position is unknown).
-  const insertEmoji = (emoji) => {
-    const el = ref.current;
-    const text = value || "";
-    const start = el?.selectionStart ?? text.length;
-    const end = el?.selectionEnd ?? text.length;
-    const next = text.slice(0, start) + emoji + text.slice(end);
-    onChange(next);
     requestAnimationFrame(() => {
-      if (!el) return;
-      el.focus();
-      const pos = start + emoji.length;
-      try { el.setSelectionRange(pos, pos); } catch { /* ignore */ }
+      ref.current?.focus();
+      ref.current?.setSelectionRange(start, end);
     });
   };
 
+  const insert = (user) => {
+    if (!token || !user) return;
+    const text = value || "";
+    const before = text.slice(0, token.start) + "@" + user.handle + " ";
+    const after = text.slice(token.start + 1 + token.text.length);
+    selectionChanged();
+    write(before + after, before.length);
+    setToken(null);
+  };
+
+  const format = (mark, wrap = false) => {
+    const text = value || "";
+    const start = ref.current?.selectionStart ?? text.length;
+    const end = ref.current?.selectionEnd ?? text.length;
+    const leading = mark === "@" && start && !/\s/.test(text[start - 1]) ? " " : "";
+    const prefix = text.slice(0, start) + leading + mark;
+    const selected = wrap ? text.slice(start, end) : "";
+    const next = prefix + selected + (wrap ? mark : "") + text.slice(end);
+    selectionChanged();
+    write(next, prefix.length, prefix.length + selected.length);
+    if (mark === "@") updateSuggestions(next, prefix.length);
+  };
+
+  const handleKeys = event => {
+    if (!event.nativeEvent.isComposing && open && !event.metaKey && !event.ctrlKey &&
+        ["ArrowDown", "ArrowUp", "Enter", "Escape"].includes(event.key)) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === "Escape") close();
+      else if (event.key === "Enter") insert(suggestions[active]);
+      else {
+        const next = (active + (event.key === "ArrowDown" ? 1 : -1) + suggestions.length) % suggestions.length;
+        setActive(next);
+        document.getElementById(listId + "-" + next)?.scrollIntoView({ block: "nearest" });
+      }
+      return;
+    }
+    if (formatting && (event.metaKey || event.ctrlKey) && !event.altKey &&
+        ["b", "i"].includes(event.key.toLowerCase())) {
+      event.preventDefault();
+      format(event.key.toLowerCase() === "b" ? "**" : "*", true);
+      return;
+    }
+    if (open && ["ArrowLeft", "ArrowRight", "Home", "End", "Tab"].includes(event.key)) close();
+    onKeyDown?.(event);
+  };
+
   return (
-    <div className="relative">
+    <div className={formatting ? "relative press-writer" : "relative"}>
       <Textarea
         ref={ref}
         value={value}
-        onChange={handleChange}
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        aria-autocomplete="list"
+        aria-controls={open ? listId : undefined}
+        aria-activedescendant={open ? listId + "-" + active : undefined}
+        onChange={event => {
+          onChange(event.target.value);
+          updateSuggestions(event.target.value, event.target.selectionStart);
+        }}
+        onKeyDown={handleKeys}
+        onClick={event => { if (open) updateSuggestions(event.target.value, event.target.selectionStart); }}
+        onBlur={event => { close(); onBlur?.(event); }}
         {...props}
       />
-      <div className="absolute bottom-2 right-2">
-        <EmojiPicker onPick={insertEmoji} />
+      <div className={formatting ? "press-format" : "absolute bottom-2 right-2"}>
+        {formatting && (
+          <>
+            <button type="button" aria-label="Bold" title="Bold" onClick={() => format("**", true)}><Bold size={17} /></button>
+            <button type="button" aria-label="Italic" title="Italic" onClick={() => format("*", true)}><Italic size={17} /></button>
+            <button type="button" aria-label="Mention a fan" title="Mention a fan" onClick={() => format("@")}><AtSign size={17} /></button>
+          </>
+        )}
+        <EmojiPicker onPick={emoji => format(emoji)} />
       </div>
       {open && suggestions.length > 0 && (
-        <div className="absolute z-50 mt-1 max-h-56 w-64 max-w-full overflow-y-auto border border-border bg-card shadow-xl">
-          {suggestions.map((u) => (
+        <div role="listbox" id={listId} aria-label="Fan suggestions"
+          className="absolute z-50 mt-1 max-h-56 w-64 max-w-full overflow-y-auto border border-border bg-card shadow-xl">
+          {suggestions.map((u, index) => (
             <button
-              key={u.id}
+              key={u.handle}
               type="button"
-              onMouseDown={(e) => { e.preventDefault(); insert(u); }}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-secondary"
+              tabIndex={-1}
+              role="option"
+              id={listId + "-" + index}
+              aria-selected={active === index}
+              onMouseDown={event => event.preventDefault()}
+              onClick={() => insert(u)}
+              className="flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-secondary aria-selected:bg-secondary"
             >
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/20 text-[10px] font-bold text-primary">{(u.name || "?")[0].toUpperCase()}</span>
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/20 text-[10px] font-bold text-primary">{(u.name || "?")[0].toUpperCase()}</span>
               <span className="truncate text-foreground">{u.name} <span className="text-muted-foreground">@{u.handle}</span></span>
             </button>
           ))}

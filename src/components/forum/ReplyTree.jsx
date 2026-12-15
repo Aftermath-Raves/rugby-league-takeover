@@ -1,163 +1,261 @@
-import React, { useState, memo } from "react";
-import { Reply, Trash2, Send, Quote } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import React, { useEffect, useId, useMemo, useRef, useState, memo } from "react";
+import { ChevronDown, LoaderCircle, Minus, Paperclip, Quote, Reply, Send, Trash2, X } from "lucide-react";
 import MentionTextarea from "./MentionTextarea";
 import MediaAttach from "./MediaAttach";
 import ForumMedia from "./ForumMedia";
 import { MarkdownBody } from "@/lib/markdown";
-import TeamCrest from "@/components/public/TeamCrest";
-import MemberBadge from "@/components/forum/feed/MemberBadge";
+import { parseForumDate } from "@/lib/forum-dates";
+import { selectionChanged } from "@/lib/native/haptics";
+import { SupporterDetails } from "./feed/AuthorMeta";
+import UserProfileHoverCard from "./feed/UserProfileHoverCard";
+import MemberBadge from "./feed/MemberBadge";
+import UserAvatar from "./feed/UserAvatar";
+import { countReplies } from "./feed/discovery";
+import "./thread-view.css";
 
-const HUES = [15, 45, 160, 220, 280, 330, 190, 30, 120, 350];
-// Compact avatar for a reply: uploaded photo when available, else a colour monogram.
-function ReplyAvatar({ name, src }) {
-  const seed = [...String(name || "")].reduce((t, c) => t + c.charCodeAt(0), 0);
-  const hue = HUES[seed % HUES.length];
-  if (src) {
-    return <img src={src} alt={name || "Member"} className="h-6 w-6 shrink-0 rounded-full object-cover" style={{ border: `1px solid hsl(${hue},70%,55%,0.4)` }} />;
-  }
-  const initial = String(name || "?").trim().charAt(0).toUpperCase() || "?";
+const emptyReply = { body: "", media_url: "" };
+const BODY_LIMIT = 2000;
+
+// The server stores at most 2,000 characters. Keep any existing draft intact
+// and let the author shorten it if a quoted passage takes it over that limit.
+function withQuote(body, draft = emptyReply) {
+  const excerpt = body.length > 480 ? body.slice(0, 480).trimEnd() + "…" : body;
+  const quote = excerpt.split("\n").map(line => "> " + line).join("\n");
+  return quote + "\n\n" + (draft?.body || "");
+}
+
+export function ReplyComposer({
+  target, draft = emptyReply, people, onReply, onUpdateReply, onCancel,
+  isSubmitting, appReady = true, docked = false, inputId, onUploadingChange,
+}) {
+  const generatedId = useId();
+  const id = inputId || generatedId;
+  const form = useRef(null);
+  const [attachTo, setAttachTo] = useState(null);
+  const attachments = attachTo === target.id;
+  const [uploading, setUploading] = useState(false);
+  const showMedia = attachments || Boolean(draft.media_url);
+  const body = draft.body || "";
+  const left = BODY_LIMIT - body.length;
+  const locked = isSubmitting || uploading;
+  const disabled = !appReady || locked || !body.trim() || left < 0;
+
+  const targeted = Boolean(onCancel);
+  useEffect(() => {
+    // A second tree may still be mounted in the feed under the open thread.
+    if (!targeted || (!docked && document.querySelector(".rlt-reader"))) return;
+    const field = form.current?.querySelector("textarea");
+    if (!field) return;
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(field.value.length, field.value.length);
+    if (!docked) field.scrollIntoView({ block: "nearest" });
+  }, [target.id, docked, targeted]);
+
+  const handleKey = event => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      if (!disabled) form.current?.requestSubmit();
+    }
+    if (event.key === "Escape" && !locked && ((attachments && !draft.media_url) || onCancel)) {
+      event.preventDefault();
+      if (attachments && !draft.media_url) setAttachTo(null);
+      else onCancel?.();
+    }
+  };
+
   return (
-    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[9px] font-bold uppercase text-white" style={{ background: `linear-gradient(135deg, hsl(${hue},75%,45%), hsl(${(hue + 30) % 360},65%,35%))` }}>
-      {initial}
-    </span>
+    <form ref={form} className="rlt-answer" aria-busy={locked}
+      onKeyDown={handleKey}
+      onSubmit={event => {
+        event.preventDefault();
+        if (!disabled) onReply(target, event);
+      }}>
+      {onCancel && (
+        <div className="rlt-answer-context">
+          <Reply size={15} />
+          <span>Replying to <strong>{target.author_name || "a fan"}</strong></span>
+          <button type="button" onClick={onCancel} disabled={locked} aria-label="Cancel reply">
+            <X size={17} />
+          </button>
+        </div>
+      )}
+      {showMedia && (
+        <div className="rlt-answer-media">
+          <MediaAttach key={target.id} value={draft.media_url}
+            onUploadingChange={value => { setUploading(value); onUploadingChange?.(value); }}
+            onChange={media_url => {
+              onUpdateReply(target.id, { media_url });
+              if (!media_url) setAttachTo(null);
+            }} />
+        </div>
+      )}
+      <div className="rlt-answer-bar">
+        <button className="rlt-answer-attach" type="button" aria-label="Attach media"
+          aria-expanded={showMedia} disabled={locked || Boolean(draft.media_url)}
+          onClick={() => { selectionChanged(); setAttachTo(attachments ? null : target.id); }}>
+          <Paperclip size={19} />
+        </button>
+        <div className="rlt-answer-field">
+          <label className="sr-only" htmlFor={id}>Write a reply</label>
+          <MentionTextarea required id={id} people={people} rows={1} readOnly={isSubmitting}
+            value={body} placeholder="Write a reply…" aria-invalid={left < 0}
+            autoComplete="off" aria-describedby={id + "-hint"}
+            onChange={value => onUpdateReply(target.id, { body: value })} />
+        </div>
+        <button className="rlt-answer-send" type="submit" disabled={disabled}
+          title="Post reply (Ctrl or ⌘ + Enter)" aria-label={isSubmitting ? "Sending reply" : "Post reply"}
+          aria-keyshortcuts="Control+Enter Meta+Enter">
+          {isSubmitting ? <LoaderCircle className="motion-safe:animate-spin" size={18} /> : <Send size={18} />}
+          <span>{isSubmitting ? "Sending…" : "Reply"}</span>
+        </button>
+      </div>
+      <div className="rlt-answer-hint" id={id + "-hint"} aria-live="polite" data-limit={left < 0}>
+        {uploading ? "Uploading attachment…" : isSubmitting ? "Sending reply…" :
+          left < 0 ? `Shorten your reply by ${-left} ${left === -1 ? "character" : "characters"}` :
+            left <= 160 ? `${left} ${left === 1 ? "character" : "characters"} left` : <span>Use @ to mention a fan</span>}
+      </div>
+    </form>
   );
 }
 
-const emptyReply = { author_name: "", body: "", media_url: "" };
+// Newest first is a flat timeline, so a reply made today deep inside an old
+// conversation is actually first. Keep a reference to its immediate parent.
+function recentReplies(replies) {
+  const rows = [];
+  const visit = (list, parent) => {
+    for (const reply of list) {
+      rows.push({ reply, parent, date: parseForumDate(reply.created_date)?.getTime() || 0 });
+      if (reply.replies) visit(reply.replies, reply);
+    }
+  };
+  visit(replies, null);
+  return rows.sort((a, b) => b.date - a.date);
+}
 
 const ReplyTree = memo(function ReplyTree({
-  replies = [],
-  depth = 0,
-  isAuthenticated,
-  user,
-  isModerator,
-  isSubmitting,
-  activeReplyId,
-  activeReplyDraft,
-  onToggleReply,
-  onUpdateReply,
-  onReply,
-  onDelete,
-  timeAgo,
-  people = [],
-  resolveAvatar,
-  resolveMeta,
+  replies = [], depth = 0, parentReply, newest = false, authorId, jumpReplyId,
+  isAuthenticated, user, isModerator, isSubmitting, activeReplyId, activeReplyDraft,
+  onToggleReply, onUpdateReply, onReply, onDelete, timeAgo, people = [],
+  resolveAvatar, resolveMeta, getReplyDraft, onFocusComposer, authorPostCounts, authorReplyCounts,
 }) {
-  // Auto-collapse deeply nested replies (depth >= 3)
-  const [collapsed, setCollapsed] = useState(depth >= 3);
+  const [collapsed, setCollapsed] = useState(new Set());
+  const rows = useMemo(() => newest
+    ? recentReplies(replies)
+    : replies.map(reply => ({ reply, parent: parentReply })), [newest, replies, parentReply]);
 
-  if (!replies.length) return null;
-  const indent = depth > 0 ? "ml-3 border-l-2 border-primary/30 hover:border-primary/80 transition-all duration-300 pl-3 md:ml-5 md:pl-5" : "";
+  const toggleBranch = id => {
+    selectionChanged();
+    setCollapsed(previous => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
+  if (!rows.length) return null;
   return (
-    <div className={`grid gap-3 ${indent}`}>
-      {depth >= 3 && (
-        <button
-          type="button"
-          onClick={() => setCollapsed(!collapsed)}
-          className="text-[10px] font-bold uppercase tracking-wider text-primary hover:text-primary/80 transition-colors text-left py-1"
-        >
-          {collapsed ? `▸ Show ${replies.length} nested ${replies.length === 1 ? 'reply' : 'replies'}` : '▾ Collapse replies'}
-        </button>
-      )}
-      {!collapsed && replies.map((reply) => {
-        const draft = activeReplyId === reply.id ? (activeReplyDraft || emptyReply) : emptyReply;
+    <ol className="rlt-replies" data-nested={depth > 0} data-deep={depth > 2}>
+      {rows.map(({ reply, parent }) => {
         const open = activeReplyId === reply.id;
+        const draft = open ? (activeReplyDraft || emptyReply) : emptyReply;
         const canDelete = isAuthenticated && ((user?.id && String(reply.user_id) === String(user.id)) || isModerator);
+        const byAuthor = authorId && String(authorId) === String(reply.user_id);
+        const children = !newest && reply.replies?.length > 0;
+        const folded = depth >= 2 ? !collapsed.has(reply.id) : collapsed.has(reply.id);
+        const hiddenCount = folded && children ? countReplies(reply) : 0;
+        const date = parseForumDate(reply.created_date);
+        const profile = resolveMeta?.(reply.user_id);
+        const avatar = (
+          <UserAvatar name={reply.author_name || "Member"} size="md"
+            src={resolveAvatar ? resolveAvatar(reply.user_id, reply.author_avatar) : reply.author_avatar} />
+        );
+        const replyTo = (quote = false) => {
+          if (!isAuthenticated) { onToggleReply(reply.id); return; }
+          if (!open) onToggleReply(reply.id);
+          if (quote) {
+            const current = getReplyDraft?.(reply.id) || draft;
+            onUpdateReply(reply.id, { body: withQuote(reply.body, current) });
+          }
+          if (onFocusComposer) onFocusComposer();
+          else if (open && !quote) onToggleReply(reply.id);
+        };
 
         return (
-          <div key={reply.id} className="grid gap-2">
-            <div className="border border-border/70 bg-card/30 p-3.5 transition-colors hover:border-primary/30">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <ReplyAvatar name={reply.author_name} src={resolveAvatar ? resolveAvatar(reply.user_id, reply.author_avatar) : reply.author_avatar} />
-                <span className="text-sm font-bold text-foreground">{reply.author_name || "Member"}</span>
-                {(() => {
-                  const meta = resolveMeta ? resolveMeta(reply.user_id) : null;
-                  if (!meta) return null;
-                  return (
-                    <>
-                      <MemberBadge meta={meta} size="xs" />
-                      {meta.badge && (
-                        <span className="inline-flex items-center gap-1 border border-pink-500/30 bg-pink-500/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-pink-300" title={`Slot badge: ${meta.badge.label}`}>
-                          {meta.badge.emoji} {meta.badge.label}
-                        </span>
-                      )}
-                      {meta.casino_xp > 0 && <span className="inline-flex items-center gap-1 border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-200" title={`${meta.casino_xp} XP · ${meta.casino_chips} chips`}>🎲 {meta.casino_rank}</span>}
-                      {meta.location && <span className="text-[11px] text-slate-200 font-medium" title={meta.location}>📍 {meta.location}</span>}
-                      {meta.team && (
-                        <span className="inline-flex items-center gap-1 text-[11px] text-slate-200 font-medium" title={`Supports ${meta.team}`}>
-                          <TeamCrest name={meta.team} logo={meta.teamLogo} className="h-4 w-4 text-[7px]" /> {meta.team}
-                        </span>
-                      )}
-                    </>
-                  );
-                })()}
-                <span className="font-mono text-[11px] text-slate-300 font-bold">{timeAgo ? timeAgo(reply.created_date) : ""}</span>
-              </div>
-              <MarkdownBody text={reply.body} className="mt-1.5 break-words" />
-              <ForumMedia url={reply.media_url} type={reply.media_type} />
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <button type="button" onClick={() => onToggleReply(reply.id)} className="flex min-h-11 items-center gap-1.5 px-3 text-[10px] font-bold uppercase tracking-wider text-slate-300 transition-colors hover:text-accent">
-                  <Reply className="h-3.5 w-3.5" /> Reply
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const quoted = (reply.body || "").split("\n").map(l => `> ${l}`).join("\n");
-                    onToggleReply(reply.id);
-                    onUpdateReply(reply.id, { body: `${quoted}\n\n` });
-                  }}
-                  className="flex min-h-11 items-center gap-1.5 px-3 text-[10px] font-bold uppercase tracking-wider text-slate-300 transition-colors hover:text-sky-400"
-                  title="Quote this reply"
-                >
-                  <Quote className="h-3.5 w-3.5" /> Quote
-                </button>
-                {canDelete && (
-                  <button type="button" onClick={() => onDelete(reply)} className="flex min-h-11 items-center gap-1.5 px-3 text-[10px] font-bold uppercase tracking-wider text-slate-300 transition-colors hover:text-destructive">
-                    <Trash2 className="h-3.5 w-3.5" /> Delete
-                  </button>
-                )}
-              </div>
-
-              {open && isAuthenticated && (
-                <form onSubmit={(e) => onReply(reply, e)} className="mt-3 grid gap-2 border-t border-border/40 pt-3">
-                  <MentionTextarea required people={people} placeholder={`Reply to ${reply.author_name || "this comment"}… use @ to mention`} value={draft.body} onChange={(val) => onUpdateReply(reply.id, { body: val })} className="min-h-16 rounded-none text-sm" />
-                  <MediaAttach value={draft.media_url} onChange={(url) => onUpdateReply(reply.id, { media_url: url })} />
-                  <div className="flex justify-end gap-2">
-                    <Button type="button" variant="ghost" size="mobile" className="rounded-none text-[10px] uppercase tracking-wider" onClick={() => onToggleReply(reply.id)}>Cancel</Button>
-                    <Button type="submit" size="mobile" disabled={isSubmitting || !draft.body} className="rounded-none bg-primary text-[10px] uppercase tracking-wider text-white shadow-[0_0_10px_rgba(249,115,22,0.15)] transition-all hover:bg-primary/95 hover:shadow-[0_0_15px_rgba(249,115,22,0.4)]">
-                      <Send className="mr-1 h-3.5 w-3.5" /> Reply
-                    </Button>
+          <li key={reply.id} className="rlt-response" data-composing={open}
+            data-jump-reply={newest && reply.id === jumpReplyId} tabIndex={newest && reply.id === jumpReplyId ? -1 : undefined}>
+            <article>
+              <div className="rlt-response-byline">
+                {authorPostCounts ? (
+                  <UserProfileHoverCard name={reply.author_name} meta={profile}
+                    authorPostCounts={authorPostCounts} authorReplyCounts={authorReplyCounts}>
+                    {avatar}
+                  </UserProfileHoverCard>
+                ) : avatar}
+                <div className="rlt-response-id">
+                  <div className="rlt-response-name">
+                    <strong>{reply.author_name || "Member"}</strong>
+                    {byAuthor && <span className="rlt-response-op">Author</span>}
+                    <time title={date?.toLocaleString("en-AU")}>{timeAgo?.(reply.created_date)}</time>
                   </div>
-                </form>
+                  <div className="rlt-response-meta">
+                    <MemberBadge meta={profile} size="xs" />
+                    <SupporterDetails meta={profile} />
+                  </div>
+                </div>
+              </div>
+              <div className="rlt-response-copy">
+                {parent && (newest || depth > 2) && (
+                  <span className="rlt-response-parent">
+                    <Reply size={13} /> To {parent.author_name || "a fan"}
+                  </span>
+                )}
+                <MarkdownBody text={reply.body} className="rlt-thread-prose" />
+                <ForumMedia url={reply.media_url} type={reply.media_type} />
+                <div className="rlt-response-actions">
+                  <button type="button" onClick={() => replyTo()} disabled={isSubmitting}>
+                    <Reply size={15} /> Reply
+                  </button>
+                  {Boolean(reply.body) && (
+                    <button type="button" onClick={() => replyTo(true)} title="Quote this reply" disabled={isSubmitting}>
+                      <Quote size={14} /> Quote
+                    </button>
+                  )}
+                  {children && (
+                    <button type="button" className="rlt-branch" aria-expanded={!folded}
+                      onClick={() => toggleBranch(reply.id)}>
+                      {folded ? <ChevronDown size={14} /> : <Minus size={14} />}
+                      {folded ? `${hiddenCount} ${hiddenCount === 1 ? "reply" : "replies"}` : "Hide replies"}
+                    </button>
+                  )}
+                  {canDelete && (
+                    <button type="button" className="rlt-response-delete" disabled={isSubmitting} onClick={() => onDelete(reply)}
+                      aria-label="Delete reply" title="Delete reply"><Trash2 size={15} /></button>
+                  )}
+                </div>
+              </div>
+              {open && isAuthenticated && (
+                !onFocusComposer && <ReplyComposer target={reply} draft={draft} people={people}
+                  onReply={onReply} onUpdateReply={onUpdateReply}
+                  isSubmitting={isSubmitting} onCancel={() => onToggleReply(reply.id)} />
               )}
-            </div>
-
-            {reply.replies?.length > 0 && (
+            </article>
+            {children && !folded && (
               <ReplyTree
-                replies={reply.replies}
-                depth={depth + 1}
-                isAuthenticated={isAuthenticated}
-                user={user}
-                isModerator={isModerator}
-                isSubmitting={isSubmitting}
-                activeReplyId={activeReplyId}
-                activeReplyDraft={activeReplyDraft}
-                onToggleReply={onToggleReply}
-                onUpdateReply={onUpdateReply}
-                onReply={onReply}
-                onDelete={onDelete}
-                timeAgo={timeAgo}
-                people={people}
-                resolveAvatar={resolveAvatar}
-                resolveMeta={resolveMeta}
+                replies={reply.replies} parentReply={reply} authorId={authorId} depth={depth + 1}
+                isAuthenticated={isAuthenticated} user={user} isModerator={isModerator}
+                isSubmitting={isSubmitting} activeReplyId={activeReplyId} activeReplyDraft={activeReplyDraft}
+                onToggleReply={onToggleReply} onUpdateReply={onUpdateReply} onReply={onReply} onDelete={onDelete}
+                timeAgo={timeAgo} people={people} resolveAvatar={resolveAvatar} resolveMeta={resolveMeta}
+                getReplyDraft={getReplyDraft} onFocusComposer={onFocusComposer}
+                authorPostCounts={authorPostCounts} authorReplyCounts={authorReplyCounts}
               />
             )}
-          </div>
+          </li>
         );
       })}
-    </div>
+    </ol>
   );
 });
 

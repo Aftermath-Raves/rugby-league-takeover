@@ -12,16 +12,12 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import ImageField from "./ImageField";
 import MediaUploader from "./MediaUploader";
+import { CoverImage, EditVideoCover, VideoCoverField, useVideoCover } from "./GalleryVideoCover";
 
 const empty = {
   title: "", media_type: "photo", media_url: "", embed_url: "",
   thumbnail_url: "", event_label: "", sort_order: 1, is_published: true,
 };
-
-function getYoutubeId(url) {
-  const match = url?.match(/(?:v=|youtu\.be\/|embed\/)([^&?/]+)/);
-  return match ? match[1] : null;
-}
 
 const TYPE_META = {
   photo:    { icon: Camera,       label: "Photo",    color: "text-emerald-400", bg: "bg-emerald-400/10 border-emerald-400/30" },
@@ -44,12 +40,8 @@ function ItemPreview({ item }) {
   if (item.media_type === "photo" && item.media_url) {
     return <img src={item.media_url} alt="" className="h-full w-full object-cover" />;
   }
-  if (item.media_type === "youtube" && item.embed_url) {
-    const id = getYoutubeId(item.embed_url);
-    if (id) return <img src={`https://img.youtube.com/vi/${id}/mqdefault.jpg`} alt="" className="h-full w-full object-cover" />;
-  }
-  if (item.thumbnail_url) {
-    return <img src={item.thumbnail_url} alt="" className="h-full w-full object-cover" />;
+  if (item.media_type !== "photo") {
+    return <CoverImage item={item} url={item.thumbnail_url} compact />;
   }
   const m = TYPE_META[item.media_type] || { icon: Images, color: "text-muted-foreground/30" };
   const Icon = m.icon;
@@ -63,12 +55,14 @@ function ItemPreview({ item }) {
 export default function GalleryManager({ items = [] }) {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState(empty);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
+  const cover = useVideoCover();
   const [expandedId, setExpandedId] = useState(null);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["gallery"] });
 
   const createMutation = useMutation({
     mutationFn: (data) => base44.entities.GalleryItem.create(data),
-    onSuccess: () => { refresh(); setDraft(empty); toast({ title: "Gallery item added" }); },
+    onSuccess: () => { refresh(); cover.clear(); setDraft(empty); toast({ title: "Gallery item added" }); },
   });
   const updateMutation = useMutation({
     mutationFn: ({ id, data }) => base44.entities.GalleryItem.update(id, data),
@@ -122,7 +116,14 @@ export default function GalleryManager({ items = [] }) {
               onChange={(e) => setDraft({ ...draft, title: e.target.value })}
               className="rounded-none"
             />
-            <Select value={draft.media_type} onValueChange={(v) => setDraft({ ...draft, media_type: v, media_url: "", embed_url: "" })}>
+            <Select
+              value={draft.media_type}
+              disabled={uploadingVideo || createMutation.isPending}
+              onValueChange={(media_type) => {
+                cover.clear();
+                setDraft({ ...draft, media_type, media_url: "", embed_url: "" });
+              }}
+            >
               <SelectTrigger className="rounded-none">
                 <SelectValue />
               </SelectTrigger>
@@ -137,21 +138,29 @@ export default function GalleryManager({ items = [] }) {
 
           {/* Row 2: Media input */}
           {draft.media_type === "photo" && (
-            <ImageField label="Photo" value={draft.media_url} onChange={(url) => setDraft({ ...draft, media_url: url })} />
+            <ImageField label="Photo" value={draft.media_url} onChange={(url) => setDraft((prev) => prev.media_type === "photo" ? { ...prev, media_url: url } : prev)} />
           )}
           {draft.media_type === "video" && (
             <div className="space-y-2">
-              <MediaUploader label="Upload video" accept="video/*" onUploaded={(url) => setDraft({ ...draft, media_url: url })} />
-              {draft.media_url && (
-                <p className="text-[10px] text-emerald-400 font-mono truncate flex items-center gap-1">
-                  ✓ Uploaded: {draft.media_url.split("/").pop()}
-                </p>
-              )}
-              <p className="text-[10px] text-muted-foreground">Or paste a direct video URL:</p>
+              <MediaUploader
+                label="Upload video"
+                accept="video/*"
+                disabled={createMutation.isPending || !!cover.pending}
+                onUploadingChange={setUploadingVideo}
+                onUploaded={(url, file) => {
+                  setDraft((prev) => ({ ...prev, media_url: url }));
+                  cover.upload(file, true);
+                }}
+              />
+              <p className="text-[10px] text-muted-foreground">Or paste a direct video URL</p>
               <Input
                 placeholder="https://..."
                 value={draft.media_url}
-                onChange={(e) => setDraft({ ...draft, media_url: e.target.value })}
+                disabled={uploadingVideo || createMutation.isPending}
+                onChange={(e) => {
+                  if (cover.generated || cover.pending) cover.clear();
+                  setDraft({ ...draft, media_url: e.target.value });
+                }}
                 className="rounded-none font-mono text-xs"
               />
             </div>
@@ -166,14 +175,11 @@ export default function GalleryManager({ items = [] }) {
                 onChange={(e) => setDraft({ ...draft, embed_url: e.target.value })}
                 className="rounded-none font-mono text-xs"
               />
-              {draft.media_type === "youtube" && draft.embed_url && getYoutubeId(draft.embed_url) && (
-                <img
-                  src={`https://img.youtube.com/vi/${getYoutubeId(draft.embed_url)}/mqdefault.jpg`}
-                  alt="YouTube thumbnail preview"
-                  className="h-24 w-auto border border-border object-cover"
-                />
-              )}
             </div>
+          )}
+
+          {draft.media_type !== "photo" && (
+            <VideoCoverField item={draft} cover={cover} disabled={uploadingVideo || createMutation.isPending} />
           )}
 
           {/* Row 3: Event label + sort */}
@@ -204,8 +210,8 @@ export default function GalleryManager({ items = [] }) {
             </label>
             <Button
               size="mobile"
-              onClick={() => createMutation.mutate(draft)}
-              disabled={(!draft.media_url && !draft.embed_url) || createMutation.isPending}
+              onClick={() => createMutation.mutate({ ...draft, thumbnail_url: cover.url })}
+              disabled={(!draft.media_url && !draft.embed_url) || createMutation.isPending || uploadingVideo || !!cover.pending}
               className="ml-auto rounded-none bg-primary hover:bg-primary/90"
             >
               <Plus className="mr-2 h-4 w-4" />
@@ -300,6 +306,21 @@ export default function GalleryManager({ items = [] }) {
                       className="rounded-none"
                     />
                   </div>
+
+                  {item.media_type !== "photo" && (
+                    <EditVideoCover
+                      key={item.thumbnail_url || ""}
+                      item={item}
+                      saving={updateMutation.isPending}
+                      onSave={(url) => updateMutation.mutate(
+                        { id: item.id, data: { thumbnail_url: url } },
+                        {
+                          onSuccess: () => toast({ title: "Video cover saved" }),
+                          onError: () => toast({ title: "Could not save cover", variant: "destructive" }),
+                        },
+                      )}
+                    />
+                  )}
 
                   {/* Show URL with copy link */}
                   <div className="flex items-center gap-2 border border-border/40 bg-background/20 px-3 py-2">

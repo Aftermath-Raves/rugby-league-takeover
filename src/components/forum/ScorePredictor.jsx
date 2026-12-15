@@ -4,7 +4,7 @@ import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
   Trophy, Users, Share2, TrendingUp, Calendar, Shield,
   Target, CheckCircle2, Zap, Crown, Lock, Pencil,
-  Radio, Clock, MapPin, Star, BarChart3, XCircle,
+  Radio, Clock, MapPin, Star, BarChart3, XCircle, ChevronDown, ArrowRight,
   Flame, Award, AlertTriangle, RefreshCw, Trash2, Wand2, Minus, Plus,
 } from "lucide-react";
 import { base44 } from "@/api/base44Client";
@@ -32,6 +32,11 @@ import PointsPopup from "@/components/forum/tipping/PointsPopup";
 import HeroStats from "@/components/forum/tipping/HeroStats";
 import RoundNav from "@/components/forum/tipping/RoundNav";
 import RoundRecap from "@/components/forum/tipping/RoundRecap";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import "./fan-tools.css";
 import TipLadder from "@/components/forum/tipping/TipLadder";
 
 // ── Locked Tip Receipt ──────────────────────────────────────────────
@@ -45,7 +50,7 @@ function LockedTipReceipt({ game, tip, canEdit, onEdit, onShare, editRef }) {
     <motion.div
       initial={{ opacity: 0, scale: 0.95 }}
       animate={{ opacity: 1, scale: 1 }}
-      className="mt-3 border border-emerald-500/20 bg-gradient-to-b from-emerald-500/[0.06] to-black/30 p-3"
+      className="stand-receipt mt-3 border border-emerald-500/20 bg-gradient-to-b from-emerald-500/[0.06] to-black/30 p-3"
     >
       <div className="mb-2 flex items-center gap-2">
         <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
@@ -200,7 +205,7 @@ function TeamPickButton({ team, gameId, isHome, selected, disabled, onPick }) {
       onClick={(e) => { e.stopPropagation(); playSelectSound(isHome); selectionChanged(); onPick(team); }}
       aria-pressed={selected}
       aria-label={`Tip ${team} to win`}
-      className={`relative min-h-[64px] min-w-0 border p-2.5 text-center transition-all ${
+      className={`stand-pick relative min-h-[64px] min-w-0 border p-2.5 text-center transition-all ${
         selected
           ? "border-primary/50 bg-gradient-to-b from-primary/15 to-primary/5 text-foreground"
           : "border-border/25 bg-black/25 text-slate-400 hover:border-border/40 hover:text-slate-200"
@@ -209,12 +214,12 @@ function TeamPickButton({ team, gameId, isHome, selected, disabled, onPick }) {
       {selected && (
         <motion.div
           layoutId={`pick-${gameId}`}
-          className="absolute inset-0 border-2 border-primary/40"
+          className="absolute inset-0 rounded-xl border-2 border-amber-300/80"
           transition={{ type: "spring", stiffness: 400, damping: 30 }}
         />
       )}
-      <TeamCrest name={team} className="mx-auto h-10 w-10 text-xs" />
-      <p className="mt-1.5 truncate text-[9px] font-bold uppercase tracking-wide">{shortName(team)}</p>
+      <TeamCrest name={team} className="mx-auto h-12 w-12 text-sm" />
+      <p>{shortName(team)}</p>
       {selected && (
         <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} className="absolute right-1 top-1">
           <Star className="h-3 w-3 text-primary" />
@@ -341,8 +346,10 @@ function FixtureCard({ game, tip, onTip, entries, editing, onStartEdit, onCancel
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0 }}
       transition={{ type: "spring", stiffness: 300, damping: 30 }}
+      tabIndex={-1}
+      aria-label={`${game.home_team} v ${game.away_team}`}
       data-game-id={game.id}
-      className={`relative overflow-hidden border transition-colors ${
+      className={`stand-fixture relative overflow-hidden border transition-colors ${
         highlight
           ? "border-primary/70 ring-1 ring-primary/40"
           : alreadyTipped && !finished
@@ -365,8 +372,8 @@ function FixtureCard({ game, tip, onTip, entries, editing, onStartEdit, onCancel
 
       <div className="p-3">
         {/* Header row */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
+        <div className="stand-match-clock">
+          <div className="flex flex-wrap min-w-0 items-center gap-2">
             {countdown && !kickedOff && (
               <div className="flex items-center gap-1 border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5">
                 <Clock className="h-2.5 w-2.5 text-amber-300" />
@@ -483,9 +490,12 @@ function FixtureCard({ game, tip, onTip, entries, editing, onStartEdit, onCancel
         /* === STATE 3: KICKED OFF, NO TIP === */
         ) : kickedOff && !alreadyTipped ? (
           <div className="mt-3 border border-border/20 bg-black/40 p-3 text-center">
-            <Shield className="mx-auto h-5 w-5 text-slate-600" />
-            <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-500">Tips closed</p>
-            <p className="mt-0.5 text-[9px] text-slate-600">This one got away — next game's still open.</p>
+            <div className="stand-closed-game">
+              <TeamCrest name={game.home_team} className="h-9 w-9 shrink-0" />
+              <p>{shortName(game.home_team)} <span>v</span> {shortName(game.away_team)}</p>
+              <TeamCrest name={game.away_team} className="h-9 w-9 shrink-0" />
+            </div>
+            <p className="mt-2 text-xs font-bold text-slate-300">Tips closed at kickoff</p>
           </div>
 
         /* === STATE 4: OPEN FOR TIPPING === */
@@ -494,7 +504,7 @@ function FixtureCard({ game, tip, onTip, entries, editing, onStartEdit, onCancel
             {/* Team Picker — home / VS / away. Rendering both buttons and THEN
                 the VS filler let grid auto-placement drop the away team into
                 the narrow `auto` middle column with VS floating out right. */}
-            <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+            <div className="stand-teams mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
               <TeamPickButton
                 team={game.home_team}
                 gameId={game.id}
@@ -515,7 +525,7 @@ function FixtureCard({ game, tip, onTip, entries, editing, onStartEdit, onCancel
             </div>
 
             {/* Margin: stepper + quick-picks + slider */}
-            <div className="mt-3 border border-border/20 bg-black/30 p-3">
+            <div className="stand-margin">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">Win margin</span>
                 <div className="flex items-center gap-1.5">
@@ -550,7 +560,7 @@ function FixtureCard({ game, tip, onTip, entries, editing, onStartEdit, onCancel
                   </button>
                 </div>
               </div>
-              <div className="mt-2 flex items-center gap-1">
+              <div className="stand-presets">
                 {MARGIN_PRESETS.map((m) => (
                   <button
                     key={m}
@@ -576,12 +586,12 @@ function FixtureCard({ game, tip, onTip, entries, editing, onStartEdit, onCancel
                 type="range" min="1" max="60" value={margin}
                 disabled={!canInteract}
                 onChange={(e) => setMargin(Number(e.target.value))}
-                className="mt-2 w-full accent-primary"
+                className="stand-slider w-full"
                 aria-label="Win margin prediction"
                 aria-valuetext={`${margin} points`}
               />
-              <div className="mt-1.5 flex items-center justify-between">
-                <span className="text-[10px] text-slate-500">Your prediction</span>
+              <div className="stand-scoreline">
+                <span>{shortName(selectedTeam)} by {margin}</span>
                 <span className="flex items-center gap-1 text-[10px] font-bold text-foreground">
                   <span className={selectedTeam === game.home_team ? "text-primary" : ""}>{scores.home}</span>
                   <span className="text-slate-600">-</span>
@@ -610,7 +620,7 @@ function FixtureCard({ game, tip, onTip, entries, editing, onStartEdit, onCancel
                 whileTap={canInteract ? { scale: 0.96 } : {}}
                 onClick={handleLock}
                 aria-label={`${editing ? "Update" : "Lock"} tip for ${shortName(selectedTeam)} by ${margin} points`}
-                className="flex min-h-[48px] flex-1 items-center justify-center gap-2 bg-gradient-to-r from-primary via-accent to-primary text-[10px] font-bold uppercase tracking-[0.2em] text-white shadow-[0_0_16px_hsl(var(--primary)/0.2)] transition-all hover:shadow-[0_0_28px_hsl(var(--primary)/0.35)] active:scale-95"
+                className="stand-save"
               >
                 <Target className="h-4 w-4" />
                 <span>{editing ? "Update Tip" : "Lock My Tip"}</span>
@@ -631,7 +641,7 @@ function RoundHeader({ round, tips, onAutoFill, autoFilling }) {
   if (!round) return null;
   const untippedOpen = round.games.filter((g) => isTippable(g) && !tips[g.id]);
   return (
-    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border border-border/20 bg-black/25 px-2.5 py-2">
+    <div className="stand-round-summary">
       <div className="flex min-w-0 items-center gap-2">
         {round.state === "live" ? (
           <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-red-400">
@@ -753,6 +763,7 @@ export default function ScorePredictor({ onSharePrediction }) {
   const tipperName = (isAuthenticated && (user?.full_name || user?.email)) || "Vegas Fan";
   const [tips, setTips] = useState(() => sanitizeTips(readJson(STORAGE_KEY, {})));
   const [view, setView] = useState("round");
+  const reducedMotion = useReducedMotion();
   // "" = follow the active round. Tracked by LABEL, not index — see below.
   const [activeRoundLabel, setActiveRoundLabel] = useState("");
   const [editingGameId, setEditingGameId] = useState("");
@@ -1150,6 +1161,7 @@ export default function ScorePredictor({ onSharePrediction }) {
   }, [tips, onSharePrediction]);
 
   const jumpToGame = useCallback((game) => {
+    selectionChanged();
     const round = rounds.find((r) => r.games.some((g) => g.id === game.id));
     if (round) setActiveRoundLabel(round.label);
     // Always RESET the edit latch: leaving a previous game's id in place
@@ -1165,23 +1177,39 @@ export default function ScorePredictor({ onSharePrediction }) {
   useEffect(() => {
     if (!highlightGameId || view !== "round") return undefined;
     const raf = requestAnimationFrame(() => {
-      containerRef.current
-        ?.querySelector(`[data-game-id="${CSS.escape(highlightGameId)}"]`)
-        ?.scrollIntoView({ block: "center", behavior: "smooth" });
+      const fixture = containerRef.current?.querySelector(`[data-game-id="${CSS.escape(highlightGameId)}"]`);
+      fixture?.focus({ preventScroll: true });
+      fixture?.scrollIntoView({ block: "center", behavior: reducedMotion ? "auto" : "smooth" });
     });
     const clear = setTimeout(() => setHighlightGameId(""), 2500);
     return () => { cancelAnimationFrame(raf); clearTimeout(clear); };
-  }, [highlightGameId, view]);
+  }, [highlightGameId, view, reducedMotion]);
 
   const tippedTotal = allFixtures.filter((g) => tips[g.id]).length;
-  const openUntipped = allFixtures.filter((g) => !tips[g.id] && isTippable(g)).length;
+  // mergeFixtures orders known kickoffs first. Jump directly to the next
+  // match that still needs a pick, even if another round is on screen.
+  const remaining = allFixtures.filter((g) => !tips[g.id] && isTippable(g));
+  const openUntipped = remaining.length;
+  const nextPick = remaining[0];
   const roundGames = activeRound?.games || [];
 
   return (
-    <div ref={containerRef} className="cmd-glass overflow-hidden border border-border/50 bg-gradient-to-b from-card/40 to-black/60">
-      <div className="h-[3px] w-full bg-gradient-to-r from-primary via-accent to-primary" />
+    <div ref={containerRef} className="stand-tools stand-tipping">
+      <header className="stand-masthead">
+        <div>
+          <p className="stand-overline"><Trophy size={15}/> NRL tipping</p>
+          <h2>Footy Tipping</h2>
+          <p className="stand-record">
+            {tippedTotal ? `${tippedTotal} tipped · ${record.correct} correct` : "Pick a winner and a margin"}
+            {streaks.current > 1 && <span> · {streaks.current} in a row</span>}
+          </p>
+        </div>
+        <div className="stand-tally">
+          <strong>{totalPoints}</strong><span>Points</span>
+        </div>
+      </header>
 
-      <div className="p-4 sm:p-5">
+      <div className="stand-tip-content">
         {/* Data corruption banner */}
         {dataCorrupted && (
           <motion.div
@@ -1205,94 +1233,25 @@ export default function ScorePredictor({ onSharePrediction }) {
           </motion.div>
         )}
 
-        {/* Reset confirmation dialog */}
-        <AnimatePresence>
-          {showResetConfirm && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
-              onClick={() => setShowResetConfirm(false)}
-            >
-              <motion.div
-                initial={{ scale: 0.9 }}
-                animate={{ scale: 1 }}
-                exit={{ scale: 0.9 }}
-                className="cmd-glass mx-4 max-w-sm border border-border bg-card p-6"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="mb-4 flex items-center gap-3">
-                  <div className="border border-red-500/20 bg-red-500/10 p-2">
-                    <Trash2 className="h-5 w-5 text-red-400" />
-                  </div>
-                  <div>
-                    <h4 className="font-display text-lg uppercase">Reset All Tips?</h4>
-                    <p className="text-[11px] text-muted-foreground">This clears the tips saved on this device.</p>
-                  </div>
-                </div>
-                <div className="flex justify-end gap-2">
-                  <button
-                    onClick={() => setShowResetConfirm(false)}
-                    className="border border-border px-4 py-2 text-xs font-bold uppercase tracking-wider transition-colors hover:bg-muted/20"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={handleResetTips}
-                    className="bg-red-500 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white transition-colors hover:bg-red-600"
-                  >
-                    <Trash2 className="mr-1 inline h-3 w-3" /> Delete Everything
-                  </button>
-                </div>
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="relative border border-primary/25 bg-gradient-to-br from-primary/15 to-primary/5 p-2.5">
-              <Trophy className="h-5 w-5 text-primary" />
-              {openUntipped > 0 && (
-                <span className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-[9px] font-black text-white">
-                  {openUntipped}
-                </span>
-              )}
+        <AlertDialog open={showResetConfirm} onOpenChange={setShowResetConfirm}>
+          <AlertDialogContent className="max-w-sm">
+            <AlertDialogTitle>Reset tips on this device?</AlertDialogTitle>
+            <AlertDialogDescription>This clears your locally saved tips and points.</AlertDialogDescription>
+            <div className="flex justify-end gap-2">
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction className="bg-red-600 text-white hover:bg-red-700" onClick={handleResetTips}>
+                <Trash2 size={16} className="mr-2" /> Reset tips
+              </AlertDialogAction>
             </div>
-            <div className="min-w-0">
-              <h3 className="font-display text-lg uppercase leading-none tracking-wide text-foreground">
-                Footy Tipping
-              </h3>
-              <p className="mt-1 text-[9px] font-mono uppercase tracking-[0.3em] text-slate-400">
-                NRL 2026 · {totalPoints} pts
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-col items-end gap-1">
-            {streaks.current > 1 && (
-              <span className="flex items-center gap-1 border border-amber-400/25 bg-amber-400/10 px-2 py-0.5 text-[10px] font-bold text-amber-300">
-                <Flame className="h-3 w-3" /> {streaks.current} streak
-              </span>
-            )}
-            {apiLoading && (
-              <span className="animate-pulse text-[9px] text-slate-500">Loading fixtures…</span>
-            )}
-            {apiError && (
-              <button
-                onClick={() => retryApi()}
-                className="flex items-center gap-1 text-[9px] text-red-400 transition-colors hover:text-red-300"
-              >
-                <AlertTriangle className="h-2.5 w-2.5" /> API Error
-                <RefreshCw className="h-2.5 w-2.5" />
-              </button>
-            )}
-          </div>
-        </div>
+          </AlertDialogContent>
+        </AlertDialog>
 
-        {/* Stats strip */}
-        <div className="mt-4">
+        <details className="stand-stats">
+          <summary>
+            <BarChart3 size={16} /> Season stats
+            <span>{record.checked ? Math.round(100 * record.correct / record.checked) + "% accuracy" : "Rank & progress"}</span>
+            <ChevronDown size={15} />
+          </summary>
           <HeroStats
             totalPoints={totalPoints}
             correct={record.correct}
@@ -1301,13 +1260,25 @@ export default function ScorePredictor({ onSharePrediction }) {
             tipped={tippedTotal}
             total={allFixtures.length}
           />
-        </div>
+        </details>
+        {nextPick && (
+          <button type="button" className="stand-next" onClick={() => jumpToGame(nextPick)}>
+            <span>Next pick <ArrowRight size={14}/></span>
+            <strong>{shortName(nextPick.home_team)} v {shortName(nextPick.away_team)}</strong>
+          </button>
+        )}
+        {!!allFixtures.length && apiLoading && <p className="stand-refresh" role="status">Checking fixtures…</p>}
+        {!!allFixtures.length && apiError && (
+          <button type="button" className="stand-refresh" onClick={() => retryApi()}>
+            <RefreshCw size={14}/> Couldn’t refresh the full draw. Retry
+          </button>
+        )}
 
         {/* View tabs. Real tablist semantics: arrow keys move between tabs,
             only the selected tab is in the tab order, and each view below is
             the tabpanel it controls. */}
         <div
-          className="mt-4 grid grid-cols-3 border border-border/30 bg-black/30 p-0.5"
+          className="stand-score-tabs"
           role="tablist"
           aria-label="Tipping views"
           onKeyDown={(e) => {
@@ -1316,6 +1287,7 @@ export default function ScorePredictor({ onSharePrediction }) {
             e.preventDefault();
             const order = ["round", "mytips", "ladder"];
             const next = order[(order.indexOf(view) + dir + order.length) % order.length];
+            selectionChanged();
             setView(next);
             document.getElementById(`tip-tab-${next}`)?.focus();
           }}
@@ -1333,7 +1305,7 @@ export default function ScorePredictor({ onSharePrediction }) {
               aria-selected={view === item.id}
               aria-controls={`tip-panel-${item.id}`}
               tabIndex={view === item.id ? 0 : -1}
-              onClick={() => setView(item.id)}
+              onClick={() => { if (view !== item.id) selectionChanged(); setView(item.id); }}
               className={`relative flex min-h-11 items-center justify-center gap-1 px-1 text-[10px] font-bold uppercase tracking-[0.1em] transition-all ${
                 view === item.id ? "text-primary-foreground" : "text-slate-400 hover:bg-white/5 hover:text-slate-200"
               }`}
@@ -1341,8 +1313,8 @@ export default function ScorePredictor({ onSharePrediction }) {
               {view === item.id && (
                 <motion.div
                   layoutId="tipping-view-indicator"
-                  className="absolute inset-0 bg-primary"
-                  transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                  className="stand-bar"
+                  transition={reducedMotion ? { duration: 0 } : { type: "spring", stiffness: 400, damping: 30 }}
                 />
               )}
               {/* min-w-0 + truncate: the desktop sidebar is narrower than a
@@ -1368,7 +1340,7 @@ export default function ScorePredictor({ onSharePrediction }) {
                 <RoundNav
                   rounds={rounds}
                   index={activeRoundIdx}
-                  onSelect={(i) => { setActiveRoundLabel(rounds[i]?.label || ""); setEditingGameId(""); }}
+                  onSelect={(i) => { selectionChanged(); setActiveRoundLabel(rounds[i]?.label || ""); setEditingGameId(""); }}
                   tips={tips}
                 />
               </div>
@@ -1380,7 +1352,7 @@ export default function ScorePredictor({ onSharePrediction }) {
               </div>
             )}
 
-            <div className="mt-3 space-y-2">
+            <div className="stand-games">
               <AnimatePresence mode="popLayout">
                 {roundGames.map((game) => (
                   <FixtureCard
@@ -1475,9 +1447,9 @@ export default function ScorePredictor({ onSharePrediction }) {
         )}
 
         {/* Footer */}
-        <div className="mt-4 flex items-center justify-between border-t border-border/15 pt-3 text-[9px] font-bold uppercase tracking-[0.2em] text-slate-500">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border/15 pt-3 text-xs font-semibold text-slate-400">
           <span className="flex items-center gap-1.5">
-            <TrendingUp className="h-3 w-3 text-primary/60" /> Live tipping hub
+            <TrendingUp className="h-3 w-3 text-primary/60" /> Local kickoff times
           </span>
           <span className="flex items-center gap-1.5">
             <BarChart3 className="h-3 w-3 text-amber-400/60" /> {record.correct}/{record.checked} correct

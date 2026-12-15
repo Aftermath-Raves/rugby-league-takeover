@@ -1,69 +1,79 @@
-/* ━━━ Live Activity Ticker ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
- * Extracted verbatim from src/pages/Forum.jsx (behaviour-preserving).
- */
-import React, { useState, useMemo } from "react";
-import { motion } from "framer-motion";
-import { Activity, X } from "lucide-react";
-import { getCategoryMeta, timeAgo } from "./forumHelpers";
+import React, { useEffect, useMemo, useState } from "react";
+import { useReducedMotion } from "framer-motion";
+import { Activity, ChevronRight, Pause, Play, X } from "lucide-react";
+import { selectionChanged } from "@/lib/native/haptics";
+import { getCategoryMeta, parseForumDate, timeAgo } from "./forumHelpers";
+import "./composer.css";
 
-export default function LiveActivityTicker({ threads }) {
+export default function LiveActivityTicker({ threads, onOpenThread }) {
   const [dismissed, setDismissed] = useState(false);
+  const [index, setIndex] = useState(0);
+  const reduced = useReducedMotion();
+  const [paused, setPaused] = useState(false);
+  const [inside, setInside] = useState(false);
+  const [reading, setReading] = useState(false);
 
+  // Rotate recent posts and replies by their actual timestamps, even when
+  // their parent posts are older or pinned to the top of the feed.
   const activities = useMemo(() => {
-    const items = [];
-    threads.slice(0, 15).forEach((t) => {
-      const catMeta = getCategoryMeta(t.category);
-      items.push({
-        id: `post-${t.id}`,
-        text: `🏉 ${t.author_name || "Someone"} posted in ${catMeta.label}`,
-        time: timeAgo(t.created_date),
-      });
-      (t.replies || []).slice(0, 2).forEach((r) => {
-        items.push({
-          id: `reply-${r.id}`,
-          text: `💬 ${r.author_name || "Someone"} replied to ${(t.title || "a thread").slice(0, 30)}${(t.title || "").length > 30 ? "…" : ""}`,
-          time: timeAgo(r.created_date),
-        });
-      });
-    });
-    return items.slice(0, 20);
+    const entries = [];
+    const add = (post, thread) => {
+      entries.push({ post, thread, time: parseForumDate(post.created_date)?.getTime() || 0 });
+      post.replies?.forEach(reply => add(reply, thread));
+    };
+    threads.forEach(thread => add(thread, thread));
+    return entries.sort((a, b) => b.time - a.time).slice(0, 20);
   }, [threads]);
 
-  if (dismissed || activities.length === 0) return null;
+  const count = activities.length;
+  const auto = count > 1 && !dismissed && !paused && !reduced;
+  useEffect(() => {
+    if (!auto || inside || reading) return;
+    const handle = setInterval(() => {
+      if (!document.hidden) setIndex(i => (i + 1) % count);
+    }, 7500);
+    return () => clearInterval(handle);
+  }, [auto, inside, reading, count]);
 
-  const tickerContent = activities.map(a => a.text).join("    •    ");
-  const doubled = `${tickerContent}    •    ${tickerContent}`;
-
+  if (dismissed || !count) return null;
+  const { post, thread } = activities[index % count];
+  const byline = (post.author_name || "A fan") + (post === thread ? " posted" : " replied");
+  const title = thread.title || getCategoryMeta(thread.category).label;
+  const contents = (
+    <span className="press-recent-slide" key={post.id}>
+      <span><Activity size={13} /> Recent <time>{timeAgo(post.created_date)}</time></span>
+      <strong>{byline}</strong>
+      <span>{title}</span>
+    </span>
+  );
   return (
-    <motion.div
-      initial={{ opacity: 0, height: 0 }}
-      animate={{ opacity: 1, height: "auto" }}
-      exit={{ opacity: 0, height: 0 }}
-      className="relative border border-border/30 bg-card/20 overflow-hidden mb-4"
-    >
-      <div className="flex items-center w-full min-w-0">
-        <div className="shrink-0 flex items-center gap-1.5 px-3 py-2 border-r border-border/30 bg-primary/5">
-          <Activity className="h-3 w-3 text-primary " />
-          <span className="text-[8px] font-bold uppercase tracking-[0.2em] text-primary">Recent</span>
-        </div>
-        <div className="min-w-0 flex-1 overflow-hidden py-2">
-          <motion.div
-            className="w-max whitespace-nowrap text-xs text-slate-300"
-            animate={{ x: ["0%", "-50%"] }}
-            transition={{ duration: activities.length * 4, repeat: Infinity, ease: "linear" }}
-          >
-            {doubled}
-          </motion.div>
-        </div>
-        <button
-          type="button"
-          aria-label="Hide recent activity"
-          onClick={() => setDismissed(true)}
-          className="shrink-0 p-3 text-slate-400 hover:text-foreground transition-colors"
-        >
-          <X className="h-3 w-3" />
+    <section className="press-recent" aria-label="Recent forum activity"
+      onMouseEnter={() => setInside(true)} onMouseLeave={() => setInside(false)}
+      onFocus={event => setReading(event.target.matches(":focus-visible"))}
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setReading(false); }}>
+      {onOpenThread ? (
+        <button className="press-recent-story" type="button" onClick={() => { selectionChanged(); onOpenThread(thread); }}>
+          {contents}
+        </button>
+      ) : (
+        <a className="press-recent-story" href={`/forum?thread=${encodeURIComponent(thread.id)}`}>{contents}</a>
+      )}
+      <div>
+        {count > 1 && !reduced && (
+          <button type="button" aria-label={paused ? "Play recent activity" : "Pause recent activity"}
+            onClick={() => { selectionChanged(); setPaused(!paused); }}>
+            {paused ? <Play size={15} /> : <Pause size={15} />}
+          </button>
+        )}
+        {count > 1 && (
+          <button type="button" aria-label="Next activity" onClick={() => { selectionChanged(); setIndex(i => (i + 1) % count); }}>
+            <ChevronRight size={18} />
+          </button>
+        )}
+        <button type="button" aria-label="Hide recent activity" onClick={() => setDismissed(true)}>
+          <X size={16} />
         </button>
       </div>
-    </motion.div>
+    </section>
   );
 }

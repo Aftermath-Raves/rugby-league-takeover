@@ -6,6 +6,9 @@ import {
   parseAboutStats,
   aboutStatsForEditing,
   describeSettingsSaveError,
+  parseStatInput,
+  normalizeAboutStatsInput,
+  saveHomepageFigures,
 } from "../src/lib/about-stats.js";
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
@@ -81,6 +84,61 @@ test("the editor works on a complete, plain three-slot array", () => {
   assert.ok(rows.every((r) => Object.keys(r).sort().join() === "label,value"), "no icons in stored data");
 });
 
+test("edits accept grouped whole numbers and reject blank or lossy input", () => {
+  assert.equal(parseStatInput(" 18,750 "), 18750);
+  assert.equal(parseStatInput(0), 0);
+  assert.equal(parseStatInput("100,000,000"), 100000000);
+  for (const invalid of ["", " ", "18,7", "-1", "1e3", 14.3, "100,000,001", [], false, null]) {
+    assert.equal(parseStatInput(invalid), null);
+  }
+  assert.equal(normalizeAboutStatsInput(DEFAULTS.slice(1)), null);
+  for (const label of [" ", "x".repeat(41), null]) {
+    assert.equal(normalizeAboutStatsInput([{ value: 5, label }, ...DEFAULTS.slice(1)]), null);
+  }
+});
+
+test("the figure editor is searchable and available from About settings", () => {
+  const commands = read("../src/components/admin/AdminCommandPalette.jsx");
+  assert.match(commands, /Homepage figures.*supporters.*\/admin\/settings\?section=figures/);
+  const manager = read("../src/components/admin/SiteSettingsManager.jsx");
+  assert.match(manager, /setActiveCategory\("figures"\)/);
+  assert.match(manager, /saveHomepageFigures\(entity, settings\?\.id, data.about_stats\)/);
+});
+
+test("saving only the figures verifies the public view and hydrates the editor", async () => {
+  const rows = [{ value: "21,500", label: " Fans " }, ...DEFAULTS.slice(1)];
+  const expected = [{ value: 21500, label: "Fans" }, ...DEFAULTS.slice(1)];
+  const writes = [];
+  const current = { id: "main", site_name: "Unrelated", about_stats: expected };
+  const entity = {
+    update: async (id, patch) => { writes.push([id, patch]); return { id, ...patch }; },
+    list: async (...args) => {
+      assert.deepEqual(args, ["-updated_date", 1]);
+      return [current];
+    },
+  };
+  await assert.rejects(saveHomepageFigures(entity, "main", [{ value: "" }, ...rows.slice(1)]), /Check the numbers/);
+  assert.equal(writes.length, 0);
+  const saved = await saveHomepageFigures(entity, "main", rows);
+  assert.deepEqual(writes, [["main", { about_stats: expected }]]);
+  assert.equal(saved, current);
+  assert.deepEqual(aboutStatsForEditing(saved.about_stats), expected);
+  assert.deepEqual(plain(parseAboutStats(saved.about_stats)), expected);
+});
+
+test("an echoed write cannot confirm missing or stale homepage data, even for defaults", async () => {
+  const update = async (id, patch) => ({ id, ...patch });
+  for (const row of [
+    { id: "main", about_stats: [] },
+    { id: "other", about_stats: DEFAULTS },
+    { id: "main", about_stats: [{ value: 3, label: "Fans" }, ...DEFAULTS.slice(1)] },
+  ]) {
+    await assert.rejects(saveHomepageFigures({ update, list: async () => [row] }, "main", DEFAULTS), /don’t match/);
+  }
+  await assert.rejects(saveHomepageFigures({ update, list: async () => [{ id: "main" }] }, "main", DEFAULTS), /0042/);
+  await assert.rejects(saveHomepageFigures({ update, list: async () => { throw new Error("offline"); } }, "main", DEFAULTS), /verify/);
+});
+
 test("AboutSection renders the parsed settings, not a hardcoded array", () => {
   const src = read("../src/components/public/AboutSection.jsx");
   assert.match(src, /parseAboutStats\(settings\.about_stats\)/);
@@ -95,8 +153,7 @@ test("the admin Stat Band editor writes the complete array and is not seeded in 
   const editor = src.match(/function StatBandEditor[\s\S]*?\n}\n/)[0];
   assert.match(editor, /const complete = ABOUT_STAT_SLOTS\.map\(/);
   assert.match(editor, /onChange\(complete\)/);
-  // The whole draft is sent on save; seeding about_stats before migration 0042
-  // has run would break EVERY settings save.
+  // Ordinary settings saves must also work before migration 0042.
   const defaults = src.match(/const defaults = \{[\s\S]*?\n\};/)[0];
   assert.doesNotMatch(defaults, /about_stats/);
 });

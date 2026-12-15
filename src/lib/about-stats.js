@@ -64,6 +64,53 @@ export function aboutStatsForEditing(raw) {
   return parseAboutStats(raw).map(({ value, label }) => ({ value, label }));
 }
 
+// Legacy public values are tolerant. Edits must be exact, including pasted
+// thousands separators, so invalid input never silently publishes a default.
+export function parseStatInput(raw) {
+  if (typeof raw !== "number" && typeof raw !== "string") return null;
+  const text = String(raw).trim();
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(text)) return null;
+  const number = Number(text.replace(/,/g, ""));
+  return number <= ABOUT_STAT_MAX_VALUE ? number : null;
+}
+
+export function normalizeAboutStatsInput(rows) {
+  if (!Array.isArray(rows) || rows.length !== ABOUT_STAT_SLOTS.length) return null;
+  const stats = [];
+  for (const row of rows) {
+    const value = parseStatInput(row?.value);
+    const label = typeof row?.label === "string" ? row.label.trim() : "";
+    if (value === null || !label || label.length > ABOUT_STAT_MAX_LABEL) return null;
+    stats.push({ value, label });
+  }
+  return stats;
+}
+
+export async function saveHomepageFigures(entity, id, rows) {
+  const stats = normalizeAboutStatsInput(rows);
+  if (!stats) throw new Error("Check the numbers and labels before saving.");
+  const patch = { about_stats: stats };
+  const saved = id ? await entity.update(id, patch) : await entity.create(patch);
+
+  // The client echoes the submitted update. Verify against the very same
+  // settings view and ordering used by Home, without substituting defaults.
+  let current;
+  try {
+    [current] = await entity.list("-updated_date", 1);
+  } catch {
+    throw new Error("Couldn’t verify the saved figures. Refresh and check them before retrying.");
+  }
+  if (current && !Object.hasOwn(current, "about_stats")) {
+    throw new Error("Homepage figures are missing from the settings view. Check database migration 0042.");
+  }
+  const actual = normalizeAboutStatsInput(toArray(current?.about_stats));
+  if (!current?.id || current.id !== (id ?? saved?.id) || !actual ||
+      stats.some((row, i) => row.value !== actual[i].value || row.label !== actual[i].label)) {
+    throw new Error("The homepage settings don’t match these figures. Refresh and check them before retrying.");
+  }
+  return current;
+}
+
 // Turn a rejected site-settings save into something an admin can act on.
 // A write naming a column the database doesn't have yet (migration not run)
 // comes back from PostgREST as PGRST204 "Could not find the 'x' column", or

@@ -21,7 +21,7 @@ import EmojiPicker from "./EmojiPicker";
 import { toast } from "@/components/ui/use-toast";
 import {
   ABOUT_STAT_SLOTS, ABOUT_STAT_MAX_LABEL, ABOUT_STAT_MAX_VALUE,
-  aboutStatsForEditing, cleanStatValue, cleanStatLabel, describeSettingsSaveError,
+  aboutStatsForEditing, parseStatInput, normalizeAboutStatsInput, saveHomepageFigures, describeSettingsSaveError,
 } from "@/lib/about-stats";
 
 const defaults = {
@@ -142,64 +142,75 @@ function VideoCountBadge({ count }) {
 }
 
 /* ─── Stat Band editor ─────────────────────────────────────── */
-// The three numbers under the About text on the homepage. Inputs keep what the
-// admin is typing (so a field can be cleared and retyped), but every edit
-// writes the COMPLETE three-slot array back to the draft — never a sparse one —
-// with any blank/invalid slot falling back to its default.
 function StatBandEditor({ value, onChange }) {
-  const [rows, setRows] = useState(() =>
-    aboutStatsForEditing(value).map((r) => ({ value: String(r.value), label: r.label }))
-  );
-  const lastWritten = useRef(null);
-
-  // Re-sync when the stored value changes from outside (settings reloaded),
-  // but not in response to our own write.
-  useEffect(() => {
-    const incoming = JSON.stringify(value ?? null);
-    if (incoming === lastWritten.current) return;
-    setRows(aboutStatsForEditing(value).map((r) => ({ value: String(r.value), label: r.label })));
-  }, [value]);
-
+  // Leave partially typed numbers untouched until save. Never fill a cleared
+  // input from a default when navigating between settings sections.
+  const rows = value ?? aboutStatsForEditing(null);
   const edit = (index, field, input) => {
-    const nextRows = rows.map((r, i) => (i === index ? { ...r, [field]: input } : r));
-    setRows(nextRows);
-    const complete = ABOUT_STAT_SLOTS.map((slot, i) => ({
-      value: cleanStatValue(nextRows[i].value) ?? slot.defaultValue,
-      label: cleanStatLabel(nextRows[i].label) ?? slot.defaultLabel,
-    }));
-    lastWritten.current = JSON.stringify(complete);
+    const complete = ABOUT_STAT_SLOTS.map((_, i) =>
+      i === index ? { ...rows[i], [field]: input } : rows[i]
+    );
     onChange(complete);
   };
 
   return (
-    <div className="space-y-2">
-      {ABOUT_STAT_SLOTS.map((slot, i) => {
-        const Icon = slot.icon;
+    <div className="grid grid-cols-1 gap-4">
+      {ABOUT_STAT_SLOTS.map(({ key, icon: Icon, defaultLabel }, i) => {
         const row = rows[i];
-        const badValue = row.value.trim() !== "" && cleanStatValue(row.value) === null;
+        const count = parseStatInput(row.value);
+        const label = row.label.trim();
+        const id = "figure-" + key;
+        const error = count === null
+          ? "Use a whole number from 0 to " + ABOUT_STAT_MAX_VALUE.toLocaleString() + "."
+          : !label ? "Enter a label for this number." : "";
         return (
-          <div key={slot.key} className="grid grid-cols-[auto_8rem_1fr] items-center gap-2">
-            <Icon className="h-4 w-4 text-primary/70" aria-hidden="true" />
-            <Input
-              type="number"
-              inputMode="numeric"
-              min={0}
-              max={ABOUT_STAT_MAX_VALUE}
-              step={1}
-              aria-label={`Stat ${i + 1} number`}
-              placeholder={String(slot.defaultValue)}
-              value={row.value}
-              onChange={(e) => edit(i, "value", e.target.value)}
-              className={badValue ? "border-destructive" : undefined}
-            />
-            <Input
-              aria-label={`Stat ${i + 1} label`}
-              maxLength={ABOUT_STAT_MAX_LABEL}
-              placeholder={slot.defaultLabel}
-              value={row.label}
-              onChange={(e) => edit(i, "label", e.target.value)}
-            />
-          </div>
+          <fieldset key={key} className="min-w-0 border border-border/60">
+            <legend className="sr-only">{defaultLabel}</legend>
+            <div className="grid min-w-0 grid-cols-1 xl:grid-cols-[minmax(10rem,1fr)_2fr]">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-l-2 border-[#ffcb70] bg-[#101d34] px-4 py-3 xl:flex-col xl:justify-center xl:text-center" aria-hidden="true">
+                <span className={`font-display ${count >= 1000000 ? "text-2xl" : "text-3xl"} leading-tight tabular-nums text-[#ffcb70]`}>
+                  {count === null ? "—" : count.toLocaleString()}
+                </span>
+                <span className="flex min-w-0 max-w-full items-center gap-2 text-sm font-semibold text-slate-200">
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="[overflow-wrap:anywhere]">{label || "—"}</span>
+                </span>
+              </div>
+              <div className="grid min-w-0 grid-cols-[minmax(5.75rem,2fr)_3fr] items-end gap-2 p-2.5 sm:gap-3 sm:p-3">
+                <div className="min-w-0">
+                  <label htmlFor={id} className="mb-1 block text-xs font-medium text-slate-200">
+                    <span className="sr-only">{defaultLabel} </span>Number
+                  </label>
+                  <Input
+                    id={id}
+                    inputMode="numeric"
+                    required
+                    value={row.value}
+                    aria-invalid={count === null}
+                    aria-describedby={count === null ? id + "-error" : undefined}
+                    onChange={(event) => edit(i, "value", event.target.value)}
+                    className="h-11 max-[370px]:px-2 tabular-nums aria-invalid:border-rose-400"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <label htmlFor={id + "-label"} className="mb-1 block text-xs font-medium text-slate-200">
+                    Homepage label<span className="sr-only"> for {defaultLabel}</span>
+                  </label>
+                  <Input
+                    id={id + "-label"}
+                    required
+                    maxLength={ABOUT_STAT_MAX_LABEL}
+                    value={row.label}
+                    aria-invalid={!label}
+                    aria-describedby={!label ? id + "-error" : undefined}
+                    onChange={(event) => edit(i, "label", event.target.value)}
+                    className="h-11 max-[370px]:px-2 aria-invalid:border-rose-400"
+                  />
+                </div>
+                {error && <p id={id + "-error"} role="status" className="text-xs text-rose-300 col-span-2">{error}</p>}
+              </div>
+            </div>
+          </fieldset>
         );
       })}
     </div>
@@ -208,31 +219,58 @@ function StatBandEditor({ value, onChange }) {
 
 /* ─── Main Component ───────────────────────────────────────── */
 export default function SiteSettingsManager({ settings }) {
-  const [draft, setDraft] = useState({ ...defaults, ...(settings || {}) });
   const [params, setParams] = useSearchParams();
-  const [saveFlash, setSaveFlash] = useState(false);
+  const [changes, setChanges] = useState({});
+  const [lastSaved, setLastSaved] = useState(null);
   const queryClient = useQueryClient();
 
-  /* ── Dirty-state tracking ──────────────────────────────── */
-  const savedRef = useRef(JSON.stringify({ ...defaults, ...(settings || {}) }));
-  const isDirty = useMemo(
-    () => JSON.stringify(draft) !== savedRef.current,
-    [draft]
+  // A deep link can precede the settings query. Keep only local edits in
+  // state so the first result and subsequent refetches hydrate untouched fields.
+  const baseline = useMemo(() => ({
+    ...defaults, ...settings, about_stats: aboutStatsForEditing(settings?.about_stats),
+  }), [settings]);
+  const draft = { ...baseline, ...changes };
+  const onFigures = params.get("section") === "figures";
+  const missingFigures = settings?.id && !Object.hasOwn(settings, "about_stats");
+  const validFigures = normalizeAboutStatsInput(draft.about_stats);
+  const isDirty = Object.keys(changes).length > 0;
+  // Figures publish separately. Moving between sections must never publish
+  // unrelated copy, or write the figures column on an older installation.
+  const fieldsToSave = Object.fromEntries(
+    Object.entries(changes).filter(([key]) => (key === "about_stats") === onFigures)
   );
+  const hasEdits = Object.keys(fieldsToSave).length > 0;
+  const canSave = hasEdits && (!onFigures || (!missingFigures && !!validFigures));
+  const saveFlash = !hasEdits && lastSaved === (onFigures ? "figures" : "settings");
 
   useEffect(() => {
-    const merged = { ...defaults, ...(settings || {}) };
-    setDraft(merged);
-    savedRef.current = JSON.stringify(merged);
-  }, [settings]);
+    if (!lastSaved) return;
+    const timer = setTimeout(() => setLastSaved(null), 3500);
+    return () => clearTimeout(timer);
+  }, [lastSaved]);
 
   const saveMutation = useMutation({
-    mutationFn: (data) => data.id ? base44.entities.SiteSettings.update(data.id, data) : base44.entities.SiteSettings.create(data),
-    onSuccess: () => {
+    // This form supplies its own actionable error. Avoid covering the
+    // navigation on smaller screens with a second generic failure toast.
+    meta: { silent: true },
+    mutationFn: (data) => {
+      const entity = base44.entities.SiteSettings;
+      if (data.about_stats) return saveHomepageFigures(entity, settings?.id, data.about_stats);
+      return settings?.id ? entity.update(settings.id, data) : entity.create(data);
+    },
+    onSuccess: (saved, submitted) => {
+      queryClient.setQueryData(["siteSettings"], (previous) => [
+        submitted.about_stats ? saved : { ...previous?.[0], ...submitted, id: saved.id },
+      ]);
       queryClient.invalidateQueries({ queryKey: ["siteSettings"] });
-      savedRef.current = JSON.stringify(draft);
-      setSaveFlash(true);
-      setTimeout(() => setSaveFlash(false), 2000);
+      setChanges((current) => {
+        const next = { ...current };
+        for (const key of Object.keys(submitted)) {
+          if (current[key] === submitted[key]) delete next[key];
+        }
+        return next;
+      });
+      setLastSaved(submitted.about_stats ? "figures" : "settings");
       
       window.dispatchEvent(new CustomEvent("rlt_admin_log", {
         detail: {
@@ -243,16 +281,26 @@ export default function SiteSettingsManager({ settings }) {
     },
     // Without this a rejected write looked identical to a success: no flash,
     // but no error either, and the draft still showed the "saved" values.
-    onError: (error) => {
+    onError: (error, submitted) => {
       const description = describeSettingsSaveError(error);
-      toast({ title: "Settings not saved", description, variant: "destructive" });
+      // The figures section shows a persistent inline alert beside Undo.
+      if (!onFigures || !submitted.about_stats) {
+        toast({ title: "Couldn’t confirm settings save", description, variant: "destructive" });
+      }
       window.dispatchEvent(new CustomEvent("rlt_admin_log", {
         detail: { type: "error", text: `[SETTING-UPDATE] Save failed: ${description}` }
       }));
     },
   });
 
-  const update = (field, value) => setDraft((current) => ({ ...current, [field]: value }));
+  const update = (field, value) => {
+    setLastSaved(null);
+    setChanges((current) => {
+      const next = { ...current, [field]: value };
+      if (!saveMutation.isPending && JSON.stringify(value) === JSON.stringify(baseline[field])) delete next[field];
+      return next;
+    });
+  };
   const videoText = (draft.background_video_urls || []).join("\n");
 
   // Insert an emoji at the ticker textarea's caret (or append if it isn't
@@ -298,6 +346,15 @@ export default function SiteSettingsManager({ settings }) {
       desc: "Upload logo, main headings, descriptions, and hero buttons on the landing view.",
       icon: Type,
       summary: isCustom("site_logo_url") ? "Logo: Custom" : "Logo: Default",
+    },
+    {
+      id: "figures",
+      title: "Homepage figures",
+      desc: "Edit the supporters, years running and days of events shown in About.",
+      icon: Users,
+      summary: missingFigures ? "Database update needed" : validFigures
+        ? `${validFigures[0].value.toLocaleString()} ${validFigures[0].label}`
+        : "Check the draft figures",
     },
     {
       id: "countdown",
@@ -364,7 +421,7 @@ export default function SiteSettingsManager({ settings }) {
             transition={{ duration: 0.25 }}
             className="grid grid-cols-1 gap-5"
           >
-            {isDirty && <p role="status" className="text-sm text-accent">You have unsaved changes. Open any section to save them.</p>}
+            {isDirty && <p role="status" className="text-sm text-accent">You have unsaved changes. Homepage figures save separately from other website settings.</p>}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {categories.map(c => {
                 const Icon = c.icon;
@@ -401,13 +458,17 @@ export default function SiteSettingsManager({ settings }) {
                 <ChevronLeft /> All settings
               </button>
               <select
-                className="min-h-11 min-w-0 flex-1 rounded-lg border bg-card px-3 text-sm md:hidden"
+                className="min-h-11 min-w-0 flex-1 rounded-lg border bg-card px-3 text-sm max-[370px]:basis-full md:hidden"
                 aria-label="Settings section" value={activeCategory}
                 onChange={event => setActiveCategory(event.target.value)}
               >
                 {categories.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
               </select>
-              {isDirty && <span className="text-xs font-medium text-accent">Unsaved changes</span>}
+              {isDirty && (
+                <span className="text-xs font-medium text-accent">
+                  {hasEdits ? "Unsaved changes" : onFigures ? "Other website settings have unsaved changes" : "Unsaved homepage figures"}
+                </span>
+              )}
             </div>
             <div className="grid grid-cols-1 gap-5 md:grid-cols-[184px_minmax(0,1fr)]">
               {/* Desktop Side Navigation */}
@@ -626,12 +687,47 @@ export default function SiteSettingsManager({ settings }) {
                     </div>
                   )}
 
+                  {activeCategory === "figures" && (
+                    <div className="space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <h3 className="font-display text-2xl uppercase text-foreground">Homepage figures</h3>
+                        <a className="text-sm font-semibold text-accent underline underline-offset-4" href="/#about" target="_blank" rel="noreferrer">
+                          View live About section
+                        </a>
+                      </div>
+                      <p className="text-sm leading-6 text-muted-foreground">
+                        Edit the numbers and labels below the About story. The preview updates as you type.
+                      </p>
+                      {missingFigures ? (
+                        <p role="alert" className="border-l-2 border-amber-400 bg-amber-500/10 p-3 text-sm text-amber-200">
+                          Homepage figures are missing from the settings view. Check database migration 0042 and reload.
+                        </p>
+                      ) : (
+                        <>
+                          <StatBandEditor value={draft.about_stats} onChange={(next) => update("about_stats", next)} />
+                          {hasEdits && (
+                            <button type="button" className="admin-shortcut" disabled={saveMutation.isPending}
+                              onClick={() => update("about_stats", baseline.about_stats)}>
+                              Undo figure edits
+                            </button>
+                          )}
+                          {hasEdits && saveMutation.isError && saveMutation.variables?.about_stats === draft.about_stats && (
+                            <p role="alert" className="text-sm text-rose-300">{describeSettingsSaveError(saveMutation.error)}</p>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
+
                   {activeCategory === "about" && (
                     <div className="space-y-4">
                       <div className="border-b border-border/30 pb-2 mb-2">
                         <h3 className="font-display text-lg uppercase text-primary">About Us & Registrations</h3>
                         <p className="text-[10px] text-muted-foreground">Modify details about the organization and support forms.</p>
                       </div>
+                      <button type="button" className="admin-shortcut" onClick={() => setActiveCategory("figures")}>
+                        <Users aria-hidden="true" /> Edit supporter count and homepage figures
+                      </button>
                       <div className="flex items-center gap-2 px-3 py-2 border-l-2 border-primary/40 bg-primary/5">
                         <FileText className="h-3 w-3 text-primary" />
                         <span className="text-[9px] font-bold uppercase tracking-[0.25em] text-primary">About Us</span>
@@ -660,18 +756,6 @@ export default function SiteSettingsManager({ settings }) {
                       </div>
                       <LabeledField label="About Image" help="Upload an image or paste a URL." indicator={isCustom("about_image_url") ? "custom" : "default"} fullWidth>
                         <ImageField value={draft.about_image_url || ""} onChange={(url) => update("about_image_url", url)} />
-                      </LabeledField>
-
-                      {/* about_stats is deliberately NOT in `defaults`: the whole
-                          draft is sent on save, so seeding the key before
-                          migration 0042 has run would break every save. It only
-                          enters the draft once someone edits the band. */}
-                      <div className="flex items-center gap-2 px-3 py-2 border-l-2 border-primary/40 bg-primary/5 mt-4">
-                        <Users className="h-3 w-3 text-primary" />
-                        <span className="text-[9px] font-bold uppercase tracking-[0.25em] text-primary">Stat Band</span>
-                      </div>
-                      <LabeledField label="Stat Band" fullWidth help="The three numbers under the About text on the homepage. Whole numbers only; a blank or invalid entry shows its default.">
-                        <StatBandEditor value={draft.about_stats} onChange={(next) => update("about_stats", next)} />
                       </LabeledField>
 
                       <div className="flex items-center gap-2 px-3 py-2 border-l-2 border-accent/40 bg-accent/5 mt-4">
@@ -1020,31 +1104,33 @@ export default function SiteSettingsManager({ settings }) {
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: 0.15 }}
-                  className="admin-save-dock mt-8 border-t border-border/30 py-4"
+                  className={`admin-save-dock border-t border-border/30 ${onFigures ? "mt-4 pt-3 lg:mt-8 lg:py-4" : "mt-8 py-4"}`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    {isDirty && (
+                    {hasEdits && (
                       <div className="flex items-center gap-2 rounded-sm border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 sm:order-first">
                         <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse" />
                         <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400">Unsaved changes</span>
                       </div>
                     )}
-                    <div className="flex items-center gap-3">
+                    <div className={`items-center gap-3 ${onFigures && !saveFlash ? "hidden sm:flex" : "flex"}`}>
                       <div className={`h-2 w-2 rounded-full ${saveMutation.isPending ? "bg-accent cmd-pulse" : saveFlash ? "bg-emerald-400 animate-pulse" : "bg-muted-foreground/40"}`} />
                       <div>
-                        <p className="text-xs font-bold text-foreground">
-                          {saveFlash ? "Settings saved successfully!" : "Preview the public site after saving to check your changes."}
+                        <p role="status" className="text-xs font-bold text-foreground">
+                          {saveFlash
+                            ? onFigures ? "Homepage figures saved and verified." : "Settings saved."
+                            : onFigures ? "Save figures to update the About section." : "Preview the public site after saving."}
                         </p>
-                        <p className="text-[9px] text-muted-foreground font-mono mt-0.5">
-                          Changes deploy instantly to the live site
+                        <p className="text-xs text-muted-foreground mt-1">
+                          {onFigures ? "Only the three figures and their labels will change." : "Homepage figures are saved separately."}
                         </p>
                       </div>
                     </div>
 
-                    <AdminStickyActionBar className="sm:min-w-52">
+                    <AdminStickyActionBar className={onFigures ? "w-full !mx-0 !border-0 !bg-transparent !p-0 sm:w-auto sm:min-w-52" : "sm:min-w-52"}>
                       <Button
-                        onClick={() => saveMutation.mutate(draft)}
-                        disabled={saveMutation.isPending}
+                        onClick={() => saveMutation.mutate(fieldsToSave)}
+                        disabled={saveMutation.isPending || !canSave}
                         size="mobile"
                         className="col-span-2 rounded-none bg-primary font-bold uppercase tracking-wider text-white transition-all duration-200 hover:bg-primary/90 hover:shadow-[0_0_20px_hsl(var(--primary)/0.3)]"
                       >
@@ -1058,7 +1144,7 @@ export default function SiteSettingsManager({ settings }) {
                         ) : (
                           <>
                             <Save className="mr-2 h-4 w-4" />
-                            Save Changes
+                            {onFigures ? "Save figures" : "Save Changes"}
                           </>
                         )}
                       </Button>
