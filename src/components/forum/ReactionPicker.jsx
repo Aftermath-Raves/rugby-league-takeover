@@ -1,5 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Smile, Users, X } from "lucide-react";
+import { selectionChanged } from "@/lib/native/haptics";
+import * as Dialog from "@radix-ui/react-dialog";
+
+const EMPTY_REACTIONS = {};
 
 const REACTIONS = [
   { emoji: "❤️", label: "Love" },
@@ -31,20 +35,13 @@ function initials(name) {
   return ((parts[0]?.[0] || "M") + (parts[1]?.[0] || "")).toUpperCase();
 }
 
-export default function ReactionPicker({ reactions = {}, legacyLikes = 0, currentUserId, isAuthenticated, onReact, isPending, reactionProfiles }) {
+export default function ReactionPicker({ reactions = EMPTY_REACTIONS, legacyLikes = 0, currentUserId, isAuthenticated, onReact, isPending, reactionProfiles }) {
   const [open, setOpen] = useState(false);
   const [showReactors, setShowReactors] = useState(false);
   const [local, setLocal] = useState(() => normalizeReactions(reactions));
 
   useEffect(() => { setLocal(normalizeReactions(reactions)); }, [reactions]);
 
-  // Keyboard dismiss for the reactors modal (matches the app's other sheets).
-  useEffect(() => {
-    if (!showReactors) return undefined;
-    const onKey = (e) => { if (e.key === "Escape") setShowReactors(false); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [showReactors]);
 
   const currentId = String(currentUserId || "");
   const chips = useMemo(() => {
@@ -71,6 +68,7 @@ export default function ReactionPicker({ reactions = {}, legacyLikes = 0, curren
   const toggle = (emoji) => {
     if (!isAuthenticated) return requireLogin();
     if (!currentId || isPending) return;
+    selectionChanged();
     setLocal((prev) => {
       const next = {};
       Object.entries(prev || {}).forEach(([key, ids]) => {
@@ -85,7 +83,7 @@ export default function ReactionPicker({ reactions = {}, legacyLikes = 0, curren
   };
 
   return (
-    <div className="relative min-w-0 flex-1 sm:flex-none">
+    <div className="community-reactions relative min-w-0 flex-1 sm:flex-none">
       <div className="flex flex-wrap items-center gap-1.5">
         {chips.map((c) => (
           <button
@@ -93,6 +91,8 @@ export default function ReactionPicker({ reactions = {}, legacyLikes = 0, curren
             type="button"
             disabled={isPending}
             onClick={() => toggle(c.emoji)}
+            aria-pressed={c.mine}
+            aria-label={c.label + " · " + c.count}
             title={c.ids.length ? c.ids.map(reactorName).join(", ") : "Reaction"}
             className={`flex min-h-11 items-center gap-1.5 border px-3 py-1.5 text-xs font-bold transition-all ${
               c.mine ? "border-primary bg-primary/15 text-primary shadow-[0_0_14px_hsl(var(--primary)/0.16)]" : "border-border/40 bg-background/30 text-slate-200 hover:border-primary/35 hover:bg-primary/5"
@@ -105,13 +105,17 @@ export default function ReactionPicker({ reactions = {}, legacyLikes = 0, curren
 
         <button
           type="button"
-          onClick={() => (isAuthenticated ? (selectedEmoji ? setOpen((o) => !o) : toggle("❤️")) : requireLogin())}
-          title={selectedEmoji ? "Change your reaction" : "Like this post"}
-          aria-label={selectedEmoji ? "Change your reaction" : "Like this post"}
+          onClick={() => {
+            if (!isAuthenticated) return requireLogin();
+            selectionChanged();
+            setOpen((current) => !current);
+          }}
+          aria-expanded={open}
+          aria-label={selectedEmoji ? "Change your reaction" : "Choose a reaction"}
           className={`flex min-h-11 items-center gap-1.5 border px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider transition-all ${open ? "border-primary bg-primary/10 text-primary" : "border-border/30 bg-background/20 text-slate-200 hover:border-primary/35 hover:text-primary"}`}
         >
           <Smile className="h-4 w-4" />
-          <span className="hidden sm:inline">{selectedEmoji ? "Change" : "Like"}</span>
+          <span className="hidden sm:inline">{selectedEmoji ? "Change" : "React"}</span>
         </button>
 
         {total > 0 && (
@@ -128,8 +132,8 @@ export default function ReactionPicker({ reactions = {}, legacyLikes = 0, curren
       </div>
 
       {open && (
-        <div className="mt-2 w-full border border-border/60 bg-card/95 p-2 shadow-xl shadow-black/25 backdrop-blur sm:absolute sm:left-0 sm:z-30 sm:w-max">
-          <p className="mb-1.5 px-1 text-[8px] font-bold uppercase tracking-[0.25em] text-slate-300">Pick one reaction</p>
+        <div className="community-reaction-options mt-2 w-full rounded-xl border border-border/60 bg-card p-2 shadow-xl shadow-black/25">
+          <p className="mb-1.5 px-1 text-xs font-semibold text-muted-foreground">Pick one reaction</p>
           <div className="grid grid-cols-5 gap-1">
             {REACTIONS.map((r) => {
               const mine = selectedEmoji === r.emoji;
@@ -137,9 +141,11 @@ export default function ReactionPicker({ reactions = {}, legacyLikes = 0, curren
                 <button
                   key={r.emoji}
                   type="button"
+                  aria-pressed={mine}
+                  aria-label={mine ? `Remove ${r.label}` : r.label}
                   onClick={() => toggle(r.emoji)}
                   title={mine ? `Remove ${r.label}` : r.label}
-                  className={`flex min-h-11 min-w-11 items-center justify-center border text-lg transition-all hover:scale-105 ${mine ? "border-primary bg-primary/15 text-primary" : "border-border/30 bg-background/30 hover:border-primary/35"}`}
+                  className={`flex min-h-11 min-w-0 items-center justify-center border text-lg transition-all hover:scale-105 ${mine ? "border-primary bg-primary/15 text-primary" : "border-border/30 bg-background/30 hover:border-primary/35"}`}
                 >
                   {r.emoji}
                 </button>
@@ -149,15 +155,18 @@ export default function ReactionPicker({ reactions = {}, legacyLikes = 0, curren
         </div>
       )}
 
-      {showReactors && (
-        <div className="fixed inset-0 z-[120] flex items-end bg-black/60 p-3 sm:items-center sm:justify-center" onClick={() => setShowReactors(false)}>
-          <div role="dialog" aria-modal="true" aria-label="Reactions" className="w-full max-w-sm border border-border/70 bg-card shadow-2xl shadow-black/40" onClick={(e) => e.stopPropagation()}>
+      <Dialog.Root open={showReactors} onOpenChange={setShowReactors}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-[360] bg-black/70" />
+          <Dialog.Content role="dialog" aria-modal="true" aria-label="Reactions" aria-describedby={undefined}
+            onKeyDown={(e) => { if (e.key === "Escape") setShowReactors(false); e.stopPropagation(); }}
+            className="fixed left-1/2 top-1/2 z-[361] w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-border bg-card shadow-2xl shadow-black/40">
             <div className="flex items-center justify-between border-b border-border/40 p-4">
               <div>
-                <p className="font-display text-lg uppercase tracking-wide text-foreground">Reactions</p>
+                <Dialog.Title className="font-display text-lg uppercase tracking-wide text-foreground">Reactions</Dialog.Title>
                 <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-300">{total} {total === 1 ? "fan" : "fans"}</p>
               </div>
-              <button type="button" onClick={() => setShowReactors(false)} className="flex h-10 w-10 items-center justify-center border border-border/40 text-slate-300 hover:text-foreground">
+              <button type="button" aria-label="Close reactions" onClick={() => setShowReactors(false)} className="flex h-10 w-10 items-center justify-center border border-border/40 text-slate-300 hover:text-foreground">
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -178,9 +187,9 @@ export default function ReactionPicker({ reactions = {}, legacyLikes = 0, curren
                 </div>
               ))}
             </div>
-          </div>
-        </div>
-      )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   );
 }

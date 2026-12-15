@@ -1,11 +1,7 @@
 import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/lib/AuthContext";
 
-const Spinner = () => (
-  <div className="fixed inset-0 flex items-center justify-center">
-    <div className="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-slate-800" />
-  </div>
-);
+import { LoadingFallback } from "@/components/ui/LoadingFallback";
 
 // Gate for signed-in-only pages (e.g. /account). Sends guests to /login with a
 // ?next= so they return where they intended after authenticating.
@@ -16,7 +12,7 @@ export default function RequireAuth({ children }) {
   // Only block before we know who the user is. Once signed in, a background
   // re-check must never unmount the page (it would wipe any open form).
   if (isLoadingPublicSettings || (isLoadingAuth && !isAuthenticated)) {
-    return <Spinner />;
+    return <LoadingFallback />;
   }
 
   if (!isAuthenticated) {

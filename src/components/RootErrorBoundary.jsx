@@ -54,12 +54,12 @@ export default class RootErrorBoundary extends React.Component {
           textAlign: "center",
         }}
       >
-        <div style={{ fontSize: "2rem" }}>🏉</div>
+        <img width="76" height="76" src="/icons/icon-192.png" alt="Rugby League Takeover" />
         <h1 style={{ fontSize: "1.25rem", fontWeight: 800, letterSpacing: "0.04em", margin: 0 }}>
           Something went wrong loading the site
         </h1>
         <p style={{ fontSize: "0.875rem", color: "#9ca3af", maxWidth: 420, margin: 0 }}>
-          We hit an unexpected error. Reloading usually fixes it — it clears the cached app and fetches the latest version.
+          Reload to clear the cached app and get the latest version.
         </p>
         <button
           type="button"
@@ -67,20 +67,22 @@ export default class RootErrorBoundary extends React.Component {
           style={{
             marginTop: "0.5rem",
             border: "1px solid #f97316",
-            background: "rgba(249,115,22,0.15)",
-            color: "#fff",
+            background: "#ffcf78",
+            color: "#111627",
             padding: "0.75rem 1.5rem",
             fontWeight: 700,
             textTransform: "uppercase",
             letterSpacing: "0.15em",
             fontSize: "0.75rem",
             cursor: "pointer",
-            borderRadius: 2,
+            borderRadius: 12,
           }}
         >
           Reload &amp; clear cache
         </button>
-        <pre
+        <details style={{ color: "#bec9dc", maxWidth: "90vw" }}>
+          <summary>Error details</summary>
+          <pre
           style={{
             marginTop: "1rem",
             maxWidth: "90vw",
@@ -91,7 +93,8 @@ export default class RootErrorBoundary extends React.Component {
           }}
         >
           {String(this.state.error?.message || this.state.error || "Unknown error")}
-        </pre>
+          </pre>
+        </details>
       </div>
     );
   }

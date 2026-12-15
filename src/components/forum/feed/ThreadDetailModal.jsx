@@ -4,6 +4,7 @@
 import React, { useState, useRef, useEffect, memo } from "react";
 import { lockBodyScroll } from "@/lib/scroll-lock";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { countReplies } from "./discovery";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { Send, MessageCircle, X, Eye, Pencil, Flag } from "lucide-react";
@@ -28,10 +29,12 @@ const ThreadDetailModal = memo(function ThreadDetailModal({ post, onClose, isAut
   const MetaIcon = meta.icon;
   const engagement = getEngagement(post);
   const replies = post.replies || [];
+  const replyCount = countReplies(post);
+  const panelRef = useRef(null);
   const queryClient = useQueryClient();
   const reactMutation = useMutation({
     mutationFn: (emoji) => base44.functions.invoke("forumAction", { action: "react", postId: post.id, emoji }),
-    onSuccess: (res) => { queryClient.invalidateQueries({ queryKey: ["forumPosts"] }); queryClient.invalidateQueries({ queryKey: ["forumAvatars"] }); if (res?.data?.reward) toast({ title: `+${res.data.reward.xp} XP · +${res.data.reward.chips} chips`, description: res.data.reward.rank }); },
+    onSuccess: (res) => { queryClient.invalidateQueries({ queryKey: ["forumPosts"] }); queryClient.invalidateQueries({ queryKey: ["forumAvatars"] }); queryClient.invalidateQueries({ queryKey: ["dailyMissions"] }); if (res?.data?.reward) toast({ title: `+${res.data.reward.xp} XP · +${res.data.reward.chips} chips`, description: res.data.reward.rank }); },
   });
   const onReact = (emoji) => { if (!reactMutation.isPending) reactMutation.mutate(emoji); };
   const isOwner = isAuthenticated && user?.id && String(post.user_id) === String(user.id);
@@ -47,7 +50,35 @@ const ThreadDetailModal = memo(function ThreadDetailModal({ post, onClose, isAut
 
   // Lock body scroll (ref-counted — the compose sheet can open on top of this
   // modal, and independent overflow writes raced each other on close).
-  useEffect(() => lockBodyScroll(), []);
+  useEffect(() => {
+    const opener = document.activeElement;
+    const unlock = lockBodyScroll();
+    panelRef.current?.focus({ preventScroll: true });
+    return () => {
+      unlock();
+      if (document.activeElement === document.body) opener?.focus?.({ preventScroll: true });
+    };
+  }, []);
+
+  const handleKeys = (event) => {
+    if (event.defaultPrevented || !panelRef.current?.contains(event.target)) return;
+    if (event.key === "Escape") {
+      if (reportOpen) setReportOpen(false);
+      else onClose();
+    }
+    if (event.key !== "Tab") return;
+    const fields = Array.from(panelRef.current.querySelectorAll("button:not(:disabled), a[href], textarea, input, select, [tabindex='0']"))
+      .filter((node) => node.offsetParent !== null);
+    const first = fields[0];
+    const last = fields.at(-1);
+    if (event.shiftKey && (event.target === first || event.target === panelRef.current)) {
+      event.preventDefault();
+      last?.focus();
+    } else if (!event.shiftKey && event.target === last) {
+      event.preventDefault();
+      first?.focus();
+    }
+  };
 
   return (
     <>
@@ -57,7 +88,7 @@ const ThreadDetailModal = memo(function ThreadDetailModal({ post, onClose, isAut
         exit={{ opacity: 0 }}
         transition={{ duration: 0.2, ease: "linear" }}
         style={{ willChange: "opacity" }}
-        className="fixed inset-0 z-[80] bg-black/65"
+        className="fixed inset-0 z-[200] bg-black/65"
         onClick={onClose}
       />
       <motion.div
@@ -66,7 +97,13 @@ const ThreadDetailModal = memo(function ThreadDetailModal({ post, onClose, isAut
         exit={{ opacity: 0, y: 60, scale: 0.96 }}
         transition={{ type: "tween", ease: [0.16, 1, 0.3, 1], duration: 0.3 }}
         style={{ willChange: "transform, opacity" }}
-        className="ios-sheet fixed inset-x-0 bottom-0 z-[81] flex max-h-[92dvh] flex-col overflow-hidden border-t border-border/60 bg-card/95 shadow-2xl shadow-black/30 md:inset-x-[10%] md:inset-y-8 md:max-h-none md:border"
+        ref={panelRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="community-thread-title"
+        onKeyDown={handleKeys}
+        className="community-thread rounded-t-2xl md:rounded-2xl ios-sheet fixed inset-x-0 bottom-0 z-[200] flex max-h-[92dvh] flex-col overflow-hidden border-t border-border/60 bg-card shadow-2xl shadow-black/30 md:inset-x-[10%] md:inset-y-[max(2rem,var(--safe-top))] md:max-h-none md:border"
       >
         {/* Top accent */}
         <div className={`h-[3px] w-full bg-gradient-to-r ${meta.gradient}`} />
@@ -78,8 +115,8 @@ const ThreadDetailModal = memo(function ThreadDetailModal({ post, onClose, isAut
               <MetaIcon className={`h-4 w-4 ${meta.accent}`} />
             </div>
             <div className="min-w-0">
-              <p className={`text-[8px] font-bold uppercase tracking-[0.25em] ${meta.accent}`}>{meta.label}</p>
-              <h2 className="font-display text-lg md:text-xl uppercase tracking-wide text-foreground truncate">{post.title || "Discussion Thread"}</h2>
+              <p className={`text-[11px] font-bold uppercase tracking-[0.25em] ${meta.accent}`}>{meta.label}</p>
+              <h2 id="community-thread-title" className="font-display text-lg md:text-xl uppercase tracking-wide text-foreground line-clamp-2 break-words">{post.title || "Discussion Thread"}</h2>
             </div>
           </div>
           <button
@@ -100,7 +137,7 @@ const ThreadDetailModal = memo(function ThreadDetailModal({ post, onClose, isAut
               <UserProfileHoverCard name={post.author_name} meta={resolveMeta ? resolveMeta(post.user_id) : null} authorPostCounts={authorPostCounts} authorReplyCounts={authorReplyCounts}>
                 <UserAvatar name={post.author_name} size="lg" src={resolveAvatar ? resolveAvatar(post.user_id, post.author_avatar) : post.author_avatar} />
               </UserProfileHoverCard>
-              <div>
+              <div className="min-w-0 break-words">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="text-sm font-bold text-foreground">{post.author_name || "Anonymous"}</span>
                   <AuthorBadge name={post.author_name} authorPostCounts={authorPostCounts} />
@@ -112,7 +149,7 @@ const ThreadDetailModal = memo(function ThreadDetailModal({ post, onClose, isAut
                 </div>
                 <div className="flex items-center gap-3 mt-1 text-[10px] text-slate-300 font-semibold">
                   <span className="flex items-center gap-1"><Eye className="h-3 w-3 text-primary" /> {engagement.views} views</span>
-                  <span className="flex items-center gap-1"><MessageCircle className="h-3 w-3 text-accent" /> {replies.length} replies</span>
+                  <span className="flex items-center gap-1"><MessageCircle className="h-3 w-3 text-accent" /> {replyCount} {replyCount === 1 ? "reply" : "replies"}</span>
                 </div>
               </div>
             </div>
@@ -193,9 +230,9 @@ const ThreadDetailModal = memo(function ThreadDetailModal({ post, onClose, isAut
             {/* All replies */}
             {replies.length > 0 && (
               <div className="mt-6 border-t border-border/20 pt-6">
-                <p className="text-[9px] font-bold uppercase tracking-[0.25em] text-slate-300 flex items-center gap-1.5 mb-4">
+                <p className="text-xs font-bold uppercase tracking-[0.25em] text-slate-300 flex items-center gap-1.5 mb-4">
                   <MessageCircle className="h-3 w-3" />
-                  {replies.length} {replies.length === 1 ? "Reply" : "Replies"}
+                  {replyCount} {replyCount === 1 ? "Reply" : "Replies"}
                 </p>
                 <ReplyTree replies={replies} activeReplyDraft={activeReplyDraft} {...replyApi} />
               </div>
@@ -214,15 +251,14 @@ const ThreadDetailModal = memo(function ThreadDetailModal({ post, onClose, isAut
             </div>
           ) : (
           <form onSubmit={(e) => onReply(post, e)} className="space-y-3">
-            <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-slate-300">
-              Write a Reply
-            </p>
+            <label htmlFor="thread-reply" className="block text-xs font-bold text-slate-200">Write a reply</label>
             <div className="flex gap-3">
               <div className="shrink-0 hidden sm:block">
                 <UserAvatar name={user?.full_name || user?.email} size="sm" src={user?.avatar_url} />
               </div>
               <div className="min-w-0 flex-1 space-y-2">
                 <MentionTextarea
+                  id="thread-reply"
                   required
                   people={replyApi?.people}
                   placeholder={`Reply to ${post.author_name || "this thread"}… use @ to mention`}

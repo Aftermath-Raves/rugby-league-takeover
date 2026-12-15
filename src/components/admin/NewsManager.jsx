@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useAdminCreateIntent } from "./useAdminIntent";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
@@ -261,6 +262,7 @@ export default function NewsManager({ articles }) {
   // Survives the app being backgrounded/killed mid-form (see use-form-draft).
   const [draft, setDraft] = useFormDraft("admin:news:new", emptyArticle);
   const [formOpen, setFormOpen] = useFormDraft("admin:news:new:open", false);
+  useAdminCreateIntent(setFormOpen);
   const queryClient = useQueryClient();
 
   const refreshNews = async () => {

@@ -14,20 +14,20 @@
       }
 
       body {
+        box-sizing: border-box;
         min-height: 100dvh;
         margin: 0;
         display: grid;
         place-items: center;
         padding: 24px;
-        background:
-          linear-gradient(rgba(249, 115, 22, 0.08) 1px, transparent 1px),
-          linear-gradient(90deg, rgba(249, 115, 22, 0.08) 1px, transparent 1px),
-          #030712;
-        background-size: 32px 32px;
+        background: radial-gradient(ellipse at top, #172947, #050c1d);
       }
 
       main {
-        max-width: 440px;
+        max-width: 400px;
+        text-align: center;
+        border-radius: 20px;
+        box-shadow: 0 20px 38px #0003;
         border: 1px solid rgba(148, 163, 184, 0.25);
         background: rgba(15, 23, 42, 0.76);
         padding: 28px;
@@ -46,7 +46,12 @@
       }
 
       a {
-        color: #f97316;
+        display: inline-block;
+        padding: 14px 20px;
+        border-radius: 10px;
+        text-decoration: none;
+        background: #ffcf78;
+        color: #091326;
         font-weight: 800;
         text-transform: uppercase;
         letter-spacing: 0.08em;
@@ -55,8 +60,9 @@
   </head>
   <body>
     <main>
+      <img src="/icons/icon-192.png" width="76" height="76" alt="Rugby League Takeover" style="margin-bottom:20px">
       <h1>You are offline</h1>
-      <p>The Rugby League Takeover app shell is installed, but live data and admin actions need a connection.</p>
+      <p>Reconnect to see the latest events, check your orders or manage the site.</p>
       <a href="/">Try again</a>
     </main>
   </body>

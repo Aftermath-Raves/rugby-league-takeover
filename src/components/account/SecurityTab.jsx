@@ -4,6 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { KeyRound, LogOut, Mail, Lock, Eye, EyeOff, Trash2 } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { useAuth } from "@/lib/AuthContext";
+import { successImpact, errorImpact } from "@/lib/native/haptics";
 import { toast } from "@/components/ui/use-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,10 +38,14 @@ export default function SecurityTab() {
   const changeMutation = useMutation({
     mutationFn: () => base44.auth.changePassword({ userId: user.id, currentPassword, newPassword }),
     onSuccess: () => {
+      successImpact();
       toast({ title: "Password changed", description: "Use your new password next time you log in." });
       setCurrentPassword(""); setNewPassword(""); setConfirmPassword("");
     },
-    onError: (err) => toast({ title: "Password change failed", description: err?.message || "Please try again", variant: "destructive" }),
+    onError: (err) => {
+      errorImpact();
+      toast({ title: "Password change failed", description: err?.message || "Please try again", variant: "destructive" });
+    },
   });
 
   const resetMutation = useMutation({
@@ -59,26 +64,26 @@ export default function SecurityTab() {
 
   return (
     <div className="grid gap-6">
-      <form onSubmit={submit} className="grid gap-4 border border-border bg-card p-6">
+      <form onSubmit={submit} className="grid gap-4 border border-border bg-card p-4 sm:p-6">
         <h3 className="flex items-center gap-2 font-display text-2xl uppercase"><KeyRound className="h-5 w-5 text-primary" /> Change password</h3>
-        {error && <p className="border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
+        {error && <p role="alert" className="border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
         <div className="grid gap-2">
-          <Label className="text-xs uppercase tracking-widest text-muted-foreground font-bold">Current password</Label>
+          <Label htmlFor="security-current" className="text-xs uppercase tracking-widest text-muted-foreground font-bold">Current password</Label>
           <div className="relative">
             <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input type={showCurrent ? 'text' : 'password'} autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} className="h-12 pl-10 pr-10 rounded-none border-border bg-background text-sm" required />
-            <button type="button" onClick={() => setShowCurrent(!showCurrent)} className="absolute right-3 top-1/2 -translate-y-1/2 p-2 text-muted-foreground hover:text-foreground transition-colors" aria-label={showCurrent ? 'Hide password' : 'Show password'}>
+            <Input id="security-current" type={showCurrent ? 'text' : 'password'} autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} className="h-12 pl-10 pr-12 rounded-none border-border bg-background text-sm" required />
+            <button type="button" onClick={() => setShowCurrent(!showCurrent)} className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground transition-colors" aria-label={showCurrent ? 'Hide password' : 'Show password'}>
               {showCurrent ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
           </div>
         </div>
-        <div className="grid gap-2 md:grid-cols-2">
+        <div className="grid items-start gap-2 md:grid-cols-2">
           <div className="grid gap-2">
-            <Label className="text-xs uppercase tracking-widest text-muted-foreground font-bold">New password</Label>
+            <Label htmlFor="security-new" className="text-xs uppercase tracking-widest text-muted-foreground font-bold">New password</Label>
             <div className="relative">
               <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input type={showNew ? 'text' : 'password'} autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="h-12 pl-10 pr-10 rounded-none border-border bg-background text-sm" required />
-              <button type="button" onClick={() => setShowNew(!showNew)} className="absolute right-3 top-1/2 -translate-y-1/2 p-2 text-muted-foreground hover:text-foreground transition-colors" aria-label={showNew ? 'Hide password' : 'Show password'}>
+              <Input id="security-new" type={showNew ? 'text' : 'password'} autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="h-12 pl-10 pr-12 rounded-none border-border bg-background text-sm" required />
+              <button type="button" onClick={() => setShowNew(!showNew)} className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground transition-colors" aria-label={showNew ? 'Hide password' : 'Show password'}>
                 {showNew ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
@@ -96,11 +101,11 @@ export default function SecurityTab() {
             )}
           </div>
           <div className="grid gap-2">
-            <Label className="text-xs uppercase tracking-widest text-muted-foreground font-bold">Confirm new password</Label>
+            <Label htmlFor="security-confirm" className="text-xs uppercase tracking-widest text-muted-foreground font-bold">Confirm new password</Label>
             <div className="relative">
               <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input type={showConfirm ? 'text' : 'password'} autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} className="h-12 pl-10 pr-10 rounded-none border-border bg-background text-sm" required />
-              <button type="button" onClick={() => setShowConfirm(!showConfirm)} className="absolute right-3 top-1/2 -translate-y-1/2 p-2 text-muted-foreground hover:text-foreground transition-colors" aria-label={showConfirm ? 'Hide password' : 'Show password'}>
+              <Input id="security-confirm" type={showConfirm ? 'text' : 'password'} autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} className="h-12 pl-10 pr-12 rounded-none border-border bg-background text-sm" required />
+              <button type="button" onClick={() => setShowConfirm(!showConfirm)} className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground transition-colors" aria-label={showConfirm ? 'Hide password' : 'Show password'}>
                 {showConfirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
@@ -120,7 +125,7 @@ export default function SecurityTab() {
         </div>
       </form>
 
-      <div className="flex flex-col gap-3 border border-border bg-card p-6 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 border border-border bg-card p-4 sm:p-6 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="font-semibold text-foreground">Signed in as {user?.email}</p>
           <p className="text-sm text-muted-foreground">Forgot your password or signed up with Google? Send yourself a reset link.</p>

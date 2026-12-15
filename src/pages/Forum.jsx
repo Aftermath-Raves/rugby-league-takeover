@@ -2,12 +2,12 @@ import React, { useState, useRef, useEffect, useMemo, useCallback, useDeferredVa
 import AdSlot from "@/components/ads/AdSlot";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
-import { motion, AnimatePresence, useInView, useMotionValue, useTransform, useSpring } from "framer-motion";
+import { motion, AnimatePresence, useInView, useReducedMotion } from "framer-motion";
 import {
   MessageSquare, Send, Pin, Search, MessageCircle, Heart,
   TrendingUp, Users, Flame, Sparkles, Clock, Eye,
-  X, Radio, ChevronDown, ChevronUp, Trash2,
-  Trophy, Activity, Reply, Shield, Pencil, Flag, Plane, ShoppingBag, CalendarDays, ArrowRight, Bookmark
+  X, SlidersHorizontal, Shirt, ChevronDown, ChevronUp, Trash2,
+  Trophy, Reply, Shield, Pencil, Flag, Plane, ShoppingBag, CalendarDays, ArrowRight, Bookmark
 } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import { FORUM_CATEGORIES, buildForumThreads, buildPendingForumPost } from "@/li
 import { appParams } from "@/lib/app-params";
 import { useAuth } from "@/lib/AuthContext";
 import { markDraftDirty } from "@/lib/form-drafts";
+import { readTipQueue } from "@/lib/tip-sync-queue";
 import { toast } from "@/components/ui/use-toast";
 import ReplyTree from "@/components/forum/ReplyTree";
 import ReactionPicker from "@/components/forum/ReactionPicker";
@@ -25,12 +26,13 @@ import MentionTextarea, { toHandle } from "@/components/forum/MentionTextarea";
 import { MarkdownBody } from "@/lib/markdown";
 import { isActiveMember } from "@/lib/membership";
 import MediaAttach from "@/components/forum/MediaAttach";
-import { topBadge, parseBadgeIds, SPIN_COOLDOWN_MS, SLOT_LAST_SPIN_KEY } from "@/lib/slot-badges";
+import { topBadge, parseBadgeIds } from "@/lib/slot-badges";
 
-import { getCategoryMeta, timeAgo, getRecencyScore, parseForumDate } from "@/components/forum/feed/forumHelpers";
-import { ShareButton, SaveButton } from "@/components/forum/feed/ShareSaveButtons";
+import { getCategoryMeta, timeAgo, parseForumDate } from "@/components/forum/feed/forumHelpers";
+import { ShareButton, SaveButton, getSavedPosts } from "@/components/forum/feed/ShareSaveButtons";
 import AnimatedNumber from "@/components/forum/feed/AnimatedNumber";
-import FloatingParticles from "@/components/forum/feed/FloatingParticles";
+import { matchesDiscussion, countReplies } from "@/components/forum/feed/discovery";
+import "@/components/forum/community.css";
 import UserAvatar from "@/components/forum/feed/UserAvatar";
 import UserProfileHoverCard from "@/components/forum/feed/UserProfileHoverCard";
 import AuthorBadge from "@/components/forum/feed/AuthorBadge";
@@ -48,7 +50,7 @@ import FanRankCard from "@/components/forum/feed/FanRankCard";
 import DailyMissions from "@/components/forum/feed/DailyMissions";
 import { hasUnreadReplies, getUnreadReplyCount, getReadTimestamps, markThreadRead } from "@/lib/forum-read-tracker";
 import { lockBodyScroll } from "@/lib/scroll-lock";
-import { successImpact, errorImpact } from "@/lib/native/haptics";
+import { successImpact, errorImpact, lightImpact, selectionChanged } from "@/lib/native/haptics";
 import { triggerAppStoreReview } from "@/components/AppStoreReviewPrompt";
 
 // Lazy-loaded feature islands to trim the initial bundle footprint
@@ -105,8 +107,6 @@ function persistReplyDrafts(drafts) {
     else localStorage.setItem(REPLY_DRAFTS_KEY, JSON.stringify(Object.fromEntries(entries)));
   } catch { /* storage unavailable */ }
 }
-const SAVED_POSTS_KEY = "rlt_saved_posts";
-const getSavedPostIds = () => { try { return JSON.parse(localStorage.getItem(SAVED_POSTS_KEY) || "[]"); } catch { return []; } };
 
 const containsActiveReply = (post, activeId) => {
   if (!activeId) return false;
@@ -143,8 +143,8 @@ const getEngagement = (post) => {
 /* ━━━ Sort Tabs ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 const SORT_OPTIONS = [
   { id: "latest", label: "Latest", icon: Clock },
-  { id: "hot", label: "Hot", icon: Flame },
-  { id: "top", label: "Top", icon: Trophy },
+  { id: "hot", label: "Most liked", icon: Flame },
+  { id: "top", label: "Most viewed", icon: Trophy },
 ];
 
 function SortTabs({ active, onChange }) {
@@ -155,18 +155,19 @@ function SortTabs({ active, onChange }) {
         return (
           <button
             key={opt.id}
+            aria-pressed={isActive}
             type="button"
-            onClick={() => onChange(opt.id)}
-            className={`relative flex min-h-11 items-center justify-center gap-1.5 px-3 py-2 text-[10px] font-bold uppercase tracking-wider transition-all duration-200 ${
+            onClick={() => { if (!isActive) selectionChanged(); onChange(opt.id); }}
+            className={`relative flex min-h-11 items-center justify-center gap-1.5 px-2 py-2 text-xs font-semibold transition-all duration-200 ${
               isActive ? "text-foreground" : "text-slate-300 hover:text-foreground"
             }`}
           >
-            <opt.icon className={`h-3 w-3 ${isActive ? "text-primary" : ""}`} />
+            <opt.icon className={`hidden h-3 w-3 sm:block ${isActive ? "text-primary" : ""}`} />
             {opt.label}
             {isActive && (
               <motion.div
                 layoutId="sortTabBg"
-                className="absolute inset-0 bg-muted/30 border border-border/50"
+                className="pointer-events-none absolute inset-x-1 bottom-0 h-0.5 bg-accent"
                 transition={{ type: "spring", stiffness: 500, damping: 35 }}
               />
             )}
@@ -177,84 +178,58 @@ function SortTabs({ active, onChange }) {
   );
 }
 
-function ForumQuickActionRail({ onStartDiscussion, onOpenTools }) {
-  const quickActions = [
-    {
-      icon: MessageSquare,
-      label: "Ask the crowd",
-      body: "Start a thread for flights, hotels, tickets, meetups, or game-day plans.",
-      action: "New thread",
-      onClick: onStartDiscussion,
-      tone: "text-primary border-primary/25 bg-primary/[0.04]",
-    },
-    {
-      icon: CalendarDays,
-      label: "Fan tools",
-      body: "Use match tips, seating plans, badges, and community planning tools.",
-      action: "Open tools",
-      onClick: onOpenTools,
-      tone: "text-accent border-accent/25 bg-accent/[0.04]",
-    },
-    {
-      icon: Plane,
-      label: "Travel planning",
-      body: "Jump back to travel interest, packages, and Vegas week details.",
-      action: "View travel",
-      to: "/#travel",
-      tone: "text-sky-300 border-sky-400/25 bg-sky-400/[0.04]",
-    },
-    {
-      icon: ShoppingBag,
-      label: "Merch and orders",
-      body: "Shop supporter gear, then track orders from your profile.",
-      action: "Open store",
-      to: "/store",
-      tone: "text-emerald-400 border-emerald-400/25 bg-emerald-400/[0.04]",
-    },
-  ];
+const views = [
+  { id: "feed", label: "Discussions", icon: MessageSquare },
+  { id: "saved", label: "Saved", icon: Bookmark },
+  { id: "tools", label: "Fan tools", icon: CalendarDays },
+];
 
-  const renderContent = ({ icon: Icon, label, body, action, tone }) => (
-    <>
-      <div className="flex min-w-0 items-start gap-2.5 sm:gap-3">
-        <div className={`flex h-8 w-8 shrink-0 items-center justify-center border sm:h-10 sm:w-10 ${tone}`}>
-          <Icon className="h-4 w-4" />
-        </div>
-        <div className="min-w-0">
-          <p className="font-display text-sm uppercase leading-tight tracking-wide text-foreground sm:text-lg sm:leading-none">{label}</p>
-          {/* Body copy and the footer CTA row only from sm — four full-height
-              cards stacked ~540px of chrome above the first post on phones. */}
-          <p className="mt-1 hidden text-xs leading-5 text-muted-foreground sm:block">{body}</p>
-        </div>
-      </div>
-      <div className="mt-3 hidden items-center justify-between border-t border-border/30 pt-3 sm:flex">
-        <span className="text-[9px] font-extrabold uppercase tracking-[0.22em] text-foreground">{action}</span>
-        <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
-      </div>
-    </>
-  );
+const tools = [
+  { id: "tips", label: "Tipping", icon: Trophy },
+  { id: "seats", label: "Seats", icon: Users },
+  { id: "badges", label: "Badges", icon: Sparkles },
+];
 
+function scrollToForum() {
+  requestAnimationFrame(() => document.getElementById("forum-mobile-tabs")?.scrollIntoView({
+    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    block: "start",
+  }));
+}
+
+function CommunityTabs({ options, value, onChange, label, savedCount }) {
+  const reducedMotion = useReducedMotion();
+  const select = (id) => {
+    if (id !== value) {
+      selectionChanged();
+      onChange(id);
+    }
+    scrollToForum();
+  };
+  const move = (e, index) => {
+    const destinations = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: options.length - 1 };
+    if (!Object.hasOwn(destinations, e.key)) return;
+    e.preventDefault();
+    const next = (destinations[e.key] + options.length) % options.length;
+    e.currentTarget.parentElement.children[next].focus({ preventScroll: true });
+    select(options[next].id);
+  };
   return (
-    <section className="mb-4 grid grid-cols-2 gap-2 sm:mb-6 sm:gap-3 xl:grid-cols-4" aria-label="Forum quick actions">
-      {quickActions.map((item) => {
-        const className = `group min-w-0 border p-3 text-left transition-colors hover:border-primary/45 hover:bg-card/35 sm:p-4 ${item.tone}`;
-        if (item.to) {
-          return (
-            <Link key={item.label} to={item.to} className={className}>
-              {renderContent(item)}
-            </Link>
-          );
-        }
-        return (
-          <button key={item.label} type="button" onClick={item.onClick} className={className}>
-            {renderContent(item)}
-          </button>
-        );
-      })}
-    </section>
+    <div className="community-tabs" role="group" aria-label={label}>
+      {options.map(({ id, label: name, icon: Icon }, index) => (
+        <button key={id} type="button" onClick={() => select(id)} onKeyDown={(e) => move(e, index)} aria-pressed={value === id}>
+          {value === id && <motion.span aria-hidden="true" className="community-tab-plate"
+            layoutId={reducedMotion ? undefined : label} transition={{ type: "spring", stiffness: 450, damping: 35 }} />}
+          <Icon className="h-4 w-4" />
+          <span>{name}</span>
+          {id === "saved" && savedCount > 0 && <span className="community-saved-count">{savedCount}</span>}
+        </button>
+      ))}
+    </div>
   );
 }
 
-/* ━━━ Post Card (Premium with 3D tilt) ━━━━━━━━━━━━━━━━━━━ */
+
 const ForumPostCard = memo(function ForumPostCard({
   post, isAuthenticated, user, isModerator, appReady, isSubmitting,
   replyOpen, replyDraft, onToggleReply, onUpdateReply, onReply, index,
@@ -271,7 +246,7 @@ const ForumPostCard = memo(function ForumPostCard({
     mutationFn: (emoji) => base44.functions.invoke("forumAction", { action: "react", postId: post.id, emoji }),
     // No toast here: a pop-up for every emoji tap was reward spam. The XP
     // still banks server-side; posting/replying keeps its celebratory toast.
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["forumPosts"] }); queryClient.invalidateQueries({ queryKey: ["forumAvatars"] }); },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["dailyMissions"] }); queryClient.invalidateQueries({ queryKey: ["forumPosts"] }); queryClient.invalidateQueries({ queryKey: ["forumAvatars"] }); },
   });
   const onReact = (emoji) => { if (!reactMutation.isPending) reactMutation.mutate(emoji); };
   useEffect(() => {
@@ -304,84 +279,27 @@ const ForumPostCard = memo(function ForumPostCard({
   const visibleReplies = showAllReplies ? replies : replies.slice(0, 2);
   const hiddenCount = replies.length - 2;
 
-  // Recency progress bar
-  const recency = getRecencyScore(post.created_date);
-
-  // 3D hover tilt — disabled on touch devices
-  const isTouch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)")?.matches;
-  const mouseX = useMotionValue(0);
-  const mouseY = useMotionValue(0);
-  const rotateX = useSpring(useTransform(mouseY, [-0.5, 0.5], [2, -2]), { stiffness: 300, damping: 30 });
-  const rotateY = useSpring(useTransform(mouseX, [-0.5, 0.5], [-2, 2]), { stiffness: 300, damping: 30 });
-
-  const handleMouseMove = useCallback((e) => {
-    if (isTouch) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    mouseX.set((e.clientX - rect.left) / rect.width - 0.5);
-    mouseY.set((e.clientY - rect.top) / rect.height - 0.5);
-  }, [mouseX, mouseY, isTouch]);
-
-  const handleMouseLeave = useCallback(() => {
-    mouseX.set(0);
-    mouseY.set(0);
-  }, [mouseX, mouseY]);
+  const replyCount = countReplies(post);
+  const unread = !cardOpen && replies.length && hasUnreadReplies(post.id, replies)
+    ? getUnreadReplyCount(post.id, replies, getReadTimestamps()[post.id])
+    : 0;
 
   return (
     <motion.article
       ref={ref}
-      initial={{ opacity: 0, y: 24 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: Math.min(index * 0.07, 0.35), duration: 0.5, ease: [0.25, 0.46, 0.45, 0.94] }}
-      style={isTouch ? {} : { rotateX, rotateY, transformPerspective: 1200 }}
-      onMouseMove={isTouch ? undefined : handleMouseMove}
-      onMouseLeave={isTouch ? undefined : handleMouseLeave}
-      className={`forum-post-card group relative overflow-hidden border transition-all duration-300 ${
-        post.is_pinned
-          ? "border-primary/30 bg-gradient-to-br from-primary/[0.06] via-card/80 to-card/50 shadow-[0_0_30px_hsl(var(--primary)/0.06)]"
-          : "border-border/60 bg-card/30 hover:border-primary/20"
-      }`}
-      whileHover={isTouch ? {} : {
-        boxShadow: `0 12px 40px ${meta.glow}, 0 0 0 1px ${meta.glow}`,
-        y: -3,
-      }}
+      initial={{ opacity: 0, y: 9 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, margin: "96px" }}
+      transition={{ duration: 0.24, delay: Math.min(3, index) * 0.025 }}
+      data-pinned={!!post.is_pinned}
+      data-open={cardOpen}
+      className="forum-post-card relative border"
     >
-      {/* Top accent */}
-      <div className={`h-[2px] w-full bg-gradient-to-r ${meta.gradient}`} />
-
-      {/* Pinned diagonal stripes pattern */}
-      {post.is_pinned && (
-        <div
-          className="absolute inset-0 pointer-events-none opacity-[0.03]"
-          style={{
-            backgroundImage: "repeating-linear-gradient(45deg, transparent, transparent 10px, currentColor 10px, currentColor 11px)",
-          }}
-        />
-      )}
-
-      {/* Pinned shimmer */}
-      {post.is_pinned && (
-        <div className="absolute inset-0 pointer-events-none overflow-hidden">
-          <div className="absolute left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-primary/20 to-transparent cmd-scan-line" />
-        </div>
-      )}
-
-      {/* Glass glare sweep overlay */}
-      <div className="absolute inset-0 w-1/2 h-full bg-gradient-to-r from-transparent via-white/[0.03] to-transparent skew-x-[-25deg] -translate-x-[150%] transition-transform duration-1000 group-hover:translate-x-[250%] pointer-events-none" />
-
-      {/* Hot badge */}
-      {engagement.hot && !post.is_pinned && (
-        <div className="absolute top-3 right-3 z-10">
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-orange-500/10 border border-orange-500/20 text-[11px] font-bold uppercase tracking-wider text-orange-400">
-            <Flame className="h-2 w-2" /> Hot
-          </span>
-        </div>
-      )}
-
-      <div className="relative p-4 sm:p-5 md:p-6">
+      <div className="relative p-4 sm:p-5">
         {/* Header */}
         <div className="flex items-start gap-3">
           <UserProfileHoverCard name={post.author_name} meta={resolveMeta ? resolveMeta(post.user_id) : null} authorPostCounts={authorPostCounts} authorReplyCounts={authorReplyCounts}>
-            <UserAvatar name={post.author_name} showStatus={index < 3} src={resolveAvatar ? resolveAvatar(post.user_id, post.author_avatar) : post.author_avatar} />
+            <UserAvatar name={post.author_name} src={resolveAvatar ? resolveAvatar(post.user_id, post.author_avatar) : post.author_avatar} />
           </UserProfileHoverCard>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -398,6 +316,9 @@ const ForumPostCard = memo(function ForumPostCard({
               {isEdited && <span className="text-[11px] italic text-slate-400">(edited)</span>}
             </div>
             <div className="flex flex-wrap items-center gap-1.5 mt-1">
+              {engagement.hot && !post.is_pinned && (
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-orange-300"><Flame className="h-3 w-3" /> Hot</span>
+              )}
               {post.is_pinned && (
                 <span className="inline-flex items-center gap-1 bg-primary/10 border border-primary/20 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-primary">
                   <Pin className="h-2 w-2" /> Pinned
@@ -409,12 +330,7 @@ const ForumPostCard = memo(function ForumPostCard({
               </span>
             </div>
           </div>
-          {/* Desktop stats */}
-          <div className="hidden md:flex items-center gap-3 text-[10px] text-slate-300 font-semibold">
-            <span className="flex items-center gap-1 font-mono font-bold tabular-nums text-slate-200">
-              <Eye className="h-3 w-3 text-primary" /> {engagement.views}
-            </span>
-          </div>
+          <SaveButton post={post} />
         </div>
 
         {/* Title + compact stats row — always visible, expands the card. A
@@ -423,11 +339,11 @@ const ForumPostCard = memo(function ForumPostCard({
         <button
           type="button"
           aria-expanded={cardOpen}
-          className="mt-3 w-full cursor-pointer select-none text-left"
-          onClick={() => { if (!cardOpen) markThreadRead(post.id); setCardOpen(!cardOpen); }}
+          className="community-post-toggle mt-3 w-full cursor-pointer select-none text-left"
+          onClick={() => { lightImpact(); if (!cardOpen) markThreadRead(post.id); setCardOpen(!cardOpen); }}
         >
           <div className="flex items-start gap-2">
-            <h3 className="flex-1 font-display text-lg md:text-xl uppercase tracking-wide text-foreground leading-tight group-hover:text-primary transition-colors duration-300 break-words">
+            <h3 className="flex-1 text-lg font-bold leading-snug text-foreground break-words hover:text-accent">
               {post.title || "Discussion Thread"}
             </h3>
             <motion.div
@@ -438,34 +354,28 @@ const ForumPostCard = memo(function ForumPostCard({
               <ChevronDown className="h-4 w-4" />
             </motion.div>
           </div>
-          {/* Compact stats — visible when collapsed */}
-          {!cardOpen && (
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] font-bold text-slate-300">
-              {engagement.likes > 0 && (
-                <span className="inline-flex items-center gap-1 border border-border/30 bg-muted/10 px-2 py-0.5">
-                  <Heart className="h-2.5 w-2.5 text-red-400" /> {engagement.likes}
-                </span>
-              )}
-              {replies.length > 0 && (
-                <span className="inline-flex items-center gap-1 border border-border/30 bg-muted/10 px-2 py-0.5">
-                  <MessageCircle className="h-2.5 w-2.5 text-accent" /> {replies.length}
-                  {hasUnreadReplies(post.id, replies) && (
-                    <span className="ml-0.5 text-primary font-bold">● {getUnreadReplyCount(post.id, replies, getReadTimestamps()[post.id])} new</span>
-                  )}
-                </span>
-              )}
-              <span className="inline-flex items-center gap-1 border border-border/30 bg-muted/10 px-2 py-0.5">
-                <Eye className="h-2.5 w-2.5 text-primary" /> {engagement.views}
-              </span>
-              {(post.body || "").length > 0 && (
-                <span className="line-clamp-2 w-full text-slate-300/80">
-                  {(post.body || "").slice(0, 200)}{(post.body || "").length > 200 ? "…" : ""}
-                </span>
-              )}
-            </div>
+          {!cardOpen && post.media_url && (
+            <span className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-accent">
+              <Eye className="h-3.5 w-3.5" /> View attachment
+            </span>
+          )}
+          {!cardOpen && post.body && (
+            <span className="mt-1 block line-clamp-2 break-words text-sm leading-relaxed text-slate-300">
+              {post.body}
+            </span>
           )}
         </button>
-
+        {!cardOpen && (
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/10 pt-1 text-xs font-medium text-slate-300">
+            <button type="button" className="inline-flex min-h-11 items-center gap-1.5 font-bold text-accent" onClick={() => onOpenThread(post)}>
+              <MessageCircle className="h-4 w-4" />
+              {replyCount === 0 ? "Be first to reply" : replyCount + (replyCount === 1 ? " reply" : " replies")}
+              {unread > 0 && <span className="text-orange-300"> · {unread} new</span>}
+            </button>
+            {engagement.likes > 0 && <span className="inline-flex items-center gap-1.5"><Heart className="h-3.5 w-3.5" /> {engagement.likes}</span>}
+            <span className="ml-auto inline-flex items-center gap-1.5"><Eye className="h-3.5 w-3.5" /> {engagement.views}</span>
+          </div>
+        )}
         {/* Expandable content — body, engagement, replies */}
         <AnimatePresence>
           {cardOpen && (
@@ -554,7 +464,6 @@ const ForumPostCard = memo(function ForumPostCard({
           </div>
 
           <ShareButton post={post} />
-          <SaveButton post={post} />
 
           {isAuthenticated && ((user?.id && String(post.user_id) === String(user.id)) || isModerator) && (
             <button
@@ -601,7 +510,7 @@ const ForumPostCard = memo(function ForumPostCard({
           </button>
 
           {/* Mobile stats */}
-          <div className="forum-action-button flex min-h-11 items-center justify-center gap-1 text-[10px] text-slate-300 font-bold md:hidden">
+          <div className="forum-action-button flex min-h-11 items-center justify-center gap-1 text-[10px] text-slate-300 font-bold ml-auto">
             <Eye className="h-3 w-3 text-primary" />
             <span className="font-mono font-bold tabular-nums text-slate-200">{engagement.views}</span>
           </div>
@@ -621,7 +530,7 @@ const ForumPostCard = memo(function ForumPostCard({
                 <div className="flex items-center justify-between mb-2">
                   <p className="text-[9px] font-bold uppercase tracking-[0.25em] text-slate-300 flex items-center gap-1.5">
                     <MessageCircle className="h-3 w-3 text-primary" />
-                    {replies.length} {replies.length === 1 ? "Reply" : "Replies"}
+                    {replyCount} {replyCount === 1 ? "Reply" : "Replies"}
                   </p>
                   {hiddenCount > 0 && !showAllReplies && (
                     <button
@@ -707,19 +616,6 @@ const ForumPostCard = memo(function ForumPostCard({
           )}
         </AnimatePresence>
       </div>
-
-      {/* Recency progress bar at bottom */}
-      <div className="h-[2px] w-full bg-border/10 overflow-hidden">
-        <motion.div
-          className="h-full"
-          initial={{ width: 0 }}
-          animate={{ width: `${recency * 100}%` }}
-          transition={{ duration: 1, delay: 0.3, ease: "easeOut" }}
-          style={{
-            background: `linear-gradient(90deg, hsl(${meta.hue}, 70%, 50%, 0.6), hsl(${meta.hue}, 70%, 50%, 0.1))`,
-          }}
-        />
-      </div>
     </motion.article>
   );
 });
@@ -727,24 +623,24 @@ const ForumPostCard = memo(function ForumPostCard({
 
 /* ━━━ Mobile Floating Action Button ━━━━━━━━━━━━━━━━━━━━━━ */
 function MobileFAB({ onClick }) {
-  const [scrollDir, setScrollDir] = useState("up");
-  // Hidden near the top of the page: the header already offers "Ask the
-  // crowd" and the feed its own compose button there, and the disc otherwise
-  // permanently covers a 56px circle of content (it sat over the Travel
-  // planning card in the bug report). It fades in once those are off screen.
   const [pastFold, setPastFold] = useState(false);
-  const lastScrollY = useRef(0);
+  const reducedMotion = useReducedMotion();
 
   useEffect(() => {
-    const onScroll = () => {
-      const current = window.scrollY;
-      setScrollDir(current > lastScrollY.current ? "down" : "up");
-      setPastFold(current > 600);
-      lastScrollY.current = current;
-    };
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    // Observe the actual prompt. Ads, device orientation and font scaling
+    // all move it too much for a fixed pixel threshold.
+    const prompt = document.querySelector(".forum-start-prompt");
+    if (prompt && typeof IntersectionObserver !== "undefined") {
+      const observer = new IntersectionObserver(([entry]) => {
+        setPastFold(entry.boundingClientRect.bottom < 1);
+      });
+      observer.observe(prompt);
+      return () => observer.disconnect();
+    }
+    const update = () => setPastFold(window.scrollY > 550);
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    return () => window.removeEventListener("scroll", update);
   }, []);
 
   if (!pastFold) return null;
@@ -753,24 +649,19 @@ function MobileFAB({ onClick }) {
     <motion.button
       type="button"
       onClick={onClick}
-      animate={{
-        scale: scrollDir === "down" ? 0.85 : 1,
-        opacity: scrollDir === "down" ? 0.7 : 1,
-      }}
-      whileTap={{ scale: 0.9 }}
-      transition={{ duration: 0.2 }}
-      className="forum-compose-fab fixed bottom-[calc(5.5rem+var(--safe-bottom))] right-5 z-40 lg:hidden"
+      initial={reducedMotion ? false : { y: 10, opacity: 0 }}
+      animate={{ y: 0, opacity: 1 }}
+      whileTap={reducedMotion ? undefined : { scale: 0.96 }}
+      transition={{ duration: 0.16 }}
+      className="forum-compose-fab fixed bottom-[calc(6.35rem+var(--safe-bottom))] right-5 z-40 lg:hidden"
       aria-label="Start a discussion"
     >
       <div className="relative">
-        {/* Pulse ring */}
-        <motion.div
-          className="absolute inset-0 rounded-full bg-primary/30"
-          animate={{ scale: [1, 1.5], opacity: [0.5, 0] }}
-          transition={{ duration: 2, repeat: Infinity, ease: "easeOut" }}
-        />
-        <div className="relative h-14 w-14 rounded-full bg-primary shadow-lg shadow-primary/30 flex items-center justify-center text-primary-foreground">
-          <MessageSquare className="h-5 w-5" />
+        {/* A labelled pill, not a bare icon: a speech bubble alone assumes
+            you already know the convention. */}
+        <div className="relative flex h-12 items-center gap-2 rounded-full bg-primary pl-4 pr-5 shadow-lg shadow-primary/30 text-primary-foreground">
+          <Pencil className="h-5 w-5" />
+          <span className="text-sm font-bold uppercase tracking-wider">New Post</span>
         </div>
       </div>
     </motion.button>
@@ -780,7 +671,8 @@ function MobileFAB({ onClick }) {
 
 /* ━━━ MAIN FORUM COMPONENT ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 export default function Forum() {
-  const { isAuthenticated, user, isAdmin, isModerator } = useAuth();
+  const { isAuthenticated, user, isModerator } = useAuth();
+  const previousDraft = useRef(emptyPost);
   const [draft, setDraft] = useState(() => {
     try {
       const saved = localStorage.getItem(DRAFT_STORAGE_KEY);
@@ -799,41 +691,30 @@ export default function Forum() {
   const [searchQuery, setSearchQuery] = useState("");
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [visibleCount, setVisibleCount] = useState(15);
-  const [savedPostIds, setSavedPostIds] = useState(getSavedPostIds);
+  const [savedPostIds, setSavedPostIds] = useState(getSavedPosts);
 
   useEffect(() => {
     setVisibleCount(15);
   }, [selectedCategory, searchQuery]);
 
-  /* ── Collapsible tipping + slot machine position ── */
-  const [tippingExpanded, setTippingExpanded] = useState(() => {
-    try { return localStorage.getItem("rlt_tipping_expanded") === "true"; } catch { return false; }
-  });
-  const [slotSpinAvailable, setSlotSpinAvailable] = useState(() => {
-    const last = Number(localStorage.getItem(SLOT_LAST_SPIN_KEY) || 0);
-    return Date.now() - last >= SPIN_COOLDOWN_MS;
-  });
-  useEffect(() => {
-    const tick = () => {
-      const last = Number(localStorage.getItem(SLOT_LAST_SPIN_KEY) || 0);
-      setSlotSpinAvailable(Date.now() - last >= SPIN_COOLDOWN_MS);
-    };
-    const id = setInterval(tick, 5000);
-    return () => clearInterval(id);
-  }, []);
-  const toggleTipping = useCallback(() => {
-    setTippingExpanded((prev) => {
-      const next = !prev;
-      try { localStorage.setItem("rlt_tipping_expanded", String(next)); } catch {}
-      return next;
-    });
-  }, []);
+  const [topicsOpen, setTopicsOpen] = useState(false);
+  const [fanTool, setFanTool] = useState("tips");
   const [sortBy, setSortBy] = useState("latest");
-  const [mobileTab, setMobileTab] = useState("feed");
+  // A fan can leave tipping before a request fails. Keep its existing
+  // reconnect listener alive after first visit and restore pending tips on
+  // forum launch, without fetching the whole competition for every reader.
+  const [tipsMounted, setTipsMounted] = useState(() => {
+    try { return readTipQueue().length > 0; } catch { return false; }
+  });
+  const [view, setView] = useState("feed");
+  const showingTips = view === "tools" && fanTool === "tips";
+  useEffect(() => {
+    if (showingTips) setTipsMounted(true);
+  }, [showingTips]);
   const [userFilter, setUserFilter] = useState("all");
   useEffect(() => {
     setVisibleCount(15);
-  }, [sortBy]);
+  }, [sortBy, userFilter, view]);
   const [submittedForReview, setSubmittedForReview] = useState(false);
   const [activeReplyId, setActiveReplyId] = useState(null);
   const [replyDrafts, setReplyDrafts] = useState(loadReplyDrafts);
@@ -881,22 +762,23 @@ export default function Forum() {
   // "/" keyboard shortcut focuses the forum search (desktop power-user nicety)
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (document.querySelector('[role="dialog"]') || e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
       const tag = document.activeElement?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || document.activeElement?.isContentEditable) return;
       e.preventDefault();
-      document.getElementById("forum-search-input")?.focus();
+      if (view === "tools") setView("feed");
+      requestAnimationFrame(() => document.getElementById("forum-search-input")?.focus());
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [view]);
 
   // Re-sync saved post IDs when localStorage changes (e.g. from SaveButton)
   useEffect(() => {
-    const onStorage = () => setSavedPostIds(getSavedPostIds());
+    const onStorage = () => setSavedPostIds(getSavedPosts());
     window.addEventListener("storage", onStorage);
     // Also listen for same-tab changes via custom event dispatched by SaveButton
-    const onSaveToggle = () => setSavedPostIds(getSavedPostIds());
+    const onSaveToggle = () => setSavedPostIds(getSavedPosts());
     window.addEventListener("rlt_saved_posts_changed", onSaveToggle);
     return () => { window.removeEventListener("storage", onStorage); window.removeEventListener("rlt_saved_posts_changed", onSaveToggle); };
   }, []);
@@ -905,7 +787,11 @@ export default function Forum() {
   // the thread modal's delayed cleanup can't unlock the page under this sheet.
   useEffect(() => {
     if (!showMobileCompose) return undefined;
-    return lockBodyScroll();
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    const onResize = () => { if (desktop.matches) setShowMobileCompose(false); };
+    const unlock = lockBodyScroll();
+    desktop.addEventListener("change", onResize);
+    return () => { desktop.removeEventListener("change", onResize); unlock(); };
   }, [showMobileCompose]);
 
   // iOS WKWebView does not shrink the layout viewport for the keyboard, so a
@@ -948,7 +834,7 @@ export default function Forum() {
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
 
-  const { data: posts = [], isLoading: isLoadingPosts } = useQuery({
+  const { data: posts = [], isLoading: isLoadingPosts, isError: feedError, refetch: retryPosts } = useQuery({
     queryKey: ["forumPosts"],
     // 100 covered threads AND replies, so at ~10 replies per thread only about
     // nine threads were reachable — and buildForumThreads silently drops replies
@@ -1028,7 +914,8 @@ export default function Forum() {
     onSuccess: (data) => {
       successImpact();
       queryClient.invalidateQueries({ queryKey: ["forumPosts"] }); queryClient.invalidateQueries({ queryKey: ["forumAvatars"] });
-      setDraft(emptyPost);
+      queryClient.invalidateQueries({ queryKey: ["dailyMissions"] });
+      if (!data?.parent_id) setDraft(emptyPost);
       // Only the draft that was just submitted is cleared — the old blanket
       // wipe deleted every OTHER thread's persisted reply draft too. Storage
       // is updated synchronously so the 1.5s debounce can't resurrect the
@@ -1040,10 +927,19 @@ export default function Forum() {
         persistReplyDrafts(next);
         return next;
       });
-      setActiveReplyId(null); setSubmittedForReview(true); setShowMobileCompose(false); setDraftRecovered(false);
-      if (!data?.parent_id) { setSelectedCategory("All"); setSearchQuery(""); setSortBy("latest"); setUserFilter("all"); setMobileTab("feed"); }
-      try { localStorage.removeItem(DRAFT_STORAGE_KEY); } catch {}
-      toast({ title: data?.id ? "Post published" : "Post submitted", description: "Your discussion is now visible in the forum." });
+      setActiveReplyId(null);
+      if (!data?.parent_id) {
+        setSubmittedForReview(true);
+        setShowMobileCompose(false);
+        setDraftRecovered(false);
+        setSelectedCategory("All");
+        setSearchQuery("");
+        setSortBy("latest");
+        setUserFilter("all");
+        setView("feed");
+        try { localStorage.removeItem(DRAFT_STORAGE_KEY); } catch {}
+      }
+      toast({ title: data?.parent_id ? "Reply sent" : data?.id ? "Post published" : "Post submitted" });
       triggerAppStoreReview();
       if (data?.reward) {
         // Pre-compute the conditional part — nested template literals inside ${}
@@ -1062,7 +958,7 @@ export default function Forum() {
     mutationFn: ({ id, data }) => base44.functions.invoke("forumAction", { action: "update", postId: id, ...data }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["forumPosts"] });
-      setDraft(emptyPost); setEditTarget(null); setShowMobileCompose(false);
+      setDraft(previousDraft.current); setEditTarget(null); setShowMobileCompose(false);
       toast({ title: "Post updated" });
     },
   });
@@ -1130,54 +1026,70 @@ export default function Forum() {
   }, [deleteTarget, deleteMutation]);
 
   const openDiscussionComposer = useCallback(() => {
+    lightImpact();
+    setSubmittedForReview(false);
     if (typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches) {
-      setMobileTab("feed");
       requestAnimationFrame(() => {
-        // Aim at the compose CARD, not the sidebar that holds it: the sidebar
-        // starts with the rank card, so scrolling to its top left the user
-        // staring at "Earn chips & rank up" with no composer in sight.
-        // scrollIntoView also scrolls every scrollable ancestor, which matters
-        // here because the sidebar is itself a nested scroll container.
         const card = document.getElementById("forum-compose-card");
         const target = card || document.getElementById("forum-compose-sidebar");
-        if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
-        // Put the cursor where the user is meant to type. Signed-out visitors
-        // have no field — they get the sign-in prompt instead — so this is a
-        // best effort, not a guarantee.
-        document.getElementById("forum-compose-title")?.focus({ preventScroll: true });
+        target?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "center" });
+        if (document.getElementById("forum-compose-title")) {
+          document.getElementById("forum-compose-title")?.focus({ preventScroll: true });
+        } else {
+          card?.querySelector("a")?.focus({ preventScroll: true });
+        }
       });
       return;
     }
     setShowMobileCompose(true);
   }, []);
+
+  // Consume shortcuts from the site menu once. A new query can also arrive
+  // while this route is mounted. Thread links retain their own handling below.
+  useEffect(() => {
+    const next = new URLSearchParams(searchParams);
+    if (next.has("thread")) return;
+    const page = next.get("view");
+    const tool = next.get("tool");
+    const compose = next.get("compose") === "1";
+    if (!page && !compose) return;
+    if (views.some(({ id }) => id === page)) {
+      setView(page);
+      setFanTool(tools.some(({ id }) => id === tool) ? tool : "tips");
+      setSearchQuery("");
+      setSelectedCategory("All");
+      setUserFilter("all");
+      setTopicsOpen(false);
+      setSortBy("latest");
+      scrollToForum();
+    }
+    if (compose) openDiscussionComposer();
+    for (const key of ["view", "tool", "compose"]) next.delete(key);
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams, openDiscussionComposer]);
 
   const handleToggleReply = useCallback((postId) => {
     if (!isAuthenticated) {
       window.location.assign("/login?next=%2Fforum");
       return;
     }
+    selectionChanged();
     setActiveReplyId((curr) => (curr === postId ? null : postId));
   }, [isAuthenticated]);
 
   const handleOpenThread = useCallback((p) => {
     if (!p?.id) return;
+    lightImpact();
     setThreadModalId(p.id);
     markThreadRead(p.id);
   }, []);
 
   const handleEditPost = useCallback((post) => {
+    if (!editTarget) previousDraft.current = draft;
     setDraft({ author_name: post.author_name || "", title: post.title || "", body: post.body || "", category: post.category || "General", media_url: post.media_url || "" });
     setEditTarget(post);
-    // The mobile sheet is lg:hidden — opening it on desktop showed nothing
-    // while still locking body scroll. Desktop edits use the sidebar composer.
-    if (typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches) {
-      requestAnimationFrame(() => {
-        document.getElementById("forum-compose-sidebar")?.scrollIntoView({ behavior: "smooth", block: "start" });
-      });
-      return;
-    }
-    setShowMobileCompose(true);
-  }, []);
+    openDiscussionComposer();
+  }, [openDiscussionComposer, editTarget, draft]);
 
   const allThreads = useMemo(() => buildForumThreads(posts), [posts]);
 
@@ -1283,12 +1195,10 @@ export default function Forum() {
   const filteredThreads = useMemo(() => {
     const normalizedSearch = deferredSearchQuery.trim().toLowerCase();
     let result = allThreads
+      .filter((p) => view !== "saved" || savedPostIds.includes(p.id))
       .filter((p) => selectedCategory === "All" || p.category === selectedCategory)
-      .filter((p) => {
-        if (!normalizedSearch) return true;
-        const replyText = (p.replies || []).map((r) => `${r.body || ""} ${r.author_name || ""}`).join(" ");
-        return `${p.title || ""} ${p.body || ""} ${p.author_name || ""} ${replyText}`.toLowerCase().includes(normalizedSearch);
-      });
+      .filter((p) => userFilter !== "unanswered" || !p.replies?.length)
+      .filter((p) => matchesDiscussion(p, normalizedSearch));
 
     if (isAuthenticated && user) {
       if (userFilter === "my_threads") {
@@ -1323,55 +1233,66 @@ export default function Forum() {
     }
     // Pinned threads always float to the top (stable within sort order)
     return [...result].sort((a, b) => (b.is_pinned === true) - (a.is_pinned === true));
-  }, [allThreads, selectedCategory, deferredSearchQuery, sortBy, isAuthenticated, user, userFilter]);
+  }, [allThreads, selectedCategory, deferredSearchQuery, sortBy, isAuthenticated, user, userFilter, view, savedPostIds]);
 
   const threadsToRender = useMemo(() => {
     return filteredThreads.slice(0, visibleCount);
   }, [filteredThreads, visibleCount]);
 
-  const totalReplies = useMemo(() => allThreads.reduce((s, t) => s + (t.replies || []).length, 0), [allThreads]);
-  const uniqueMembers = useMemo(() => new Set(allThreads.map((t) => t.author_name)).size, [allThreads]);
+  const totalReplies = useMemo(() => allThreads.reduce((sum, thread) => sum + countReplies(thread), 0), [allThreads]);
+  const uniqueMembers = useMemo(() => new Set(posts.map((post) => post.user_id || post.author_name).filter(Boolean)).size, [posts]);
+  const savedCount = allThreads.filter((post) => savedPostIds.includes(post.id)).length;
+  const filters = [
+    ["all", "All posts"], ["unanswered", "No replies"],
+    ...(isAuthenticated ? [["my_threads", "My threads"], ["mentions", "Mentions"]] : []),
+  ];
 
   const clearAllFilters = () => {
     setSelectedCategory("All");
     setSearchQuery("");
     setSortBy("latest");
     setUserFilter("all");
+    setTopicsOpen(false);
+  };
+  const switchView = (next) => {
+    clearAllFilters();
+    setView(next);
+  };
+  const searchSeats = (query) => {
+    switchView("feed");
+    setSearchQuery(query);
+    scrollToForum();
+  };
+
+  // Tools can suggest a new post, but never replace a fan’s own unfinished
+  // post, attach their photo to a different post or modify an existing edit.
+  const prepareFanPost = (title, body) => {
+    if (editTarget || draft.title || draft.body || draft.media_url) {
+      toast({ title: "Finish your draft first", description: "Your current discussion is still in the composer." });
+      openDiscussionComposer();
+      return false;
+    }
+    setDraft({ ...emptyPost, title, body, category: "MatchDay" });
+    openDiscussionComposer();
+    return true;
   };
 
   return (
-    <main className="forum-mobile-shell relative min-h-dvh overflow-x-hidden bg-background text-foreground">
+    <main className="forum-mobile-shell relative min-h-dvh text-foreground">
       {/* ━━━ HERO SECTION ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
       <section className="forum-mobile-hero relative overflow-hidden border-b border-border/50">
-        <div className="absolute inset-0 cmd-grid-bg opacity-40" />
-        <div className="absolute inset-0 bg-gradient-to-b from-primary/[0.04] via-transparent to-background" />
-        <FloatingParticles />
-
-        <div className="relative z-10 mx-auto max-w-6xl px-3 pb-4 pt-[calc(6.5rem+env(safe-area-inset-top,0px))] sm:px-5 sm:pb-10 sm:pt-[calc(8rem+env(safe-area-inset-top,0px))] md:px-8 md:pt-[calc(8.5rem+env(safe-area-inset-top,0px))] md:pb-12">
-          {/* Breadcrumb */}
-          <motion.nav initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="mb-5 hidden items-center gap-2 sm:flex">
-            <Link to="/" className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground/30 hover:text-primary transition-colors">Home</Link>
-            <span className="text-muted-foreground/20">/</span>
-            <span className="text-[10px] font-mono uppercase tracking-wider text-primary font-bold">Forum</span>
-          </motion.nav>
-
-          <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6">
-            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: [0.25, 0.46, 0.45, 0.94] }}>
-              <div className="flex items-center gap-2 mb-3">
-                <Radio className="h-3.5 w-3.5 text-primary cmd-pulse" />
-                <p className="text-[9px] font-bold uppercase tracking-[0.4em] text-primary font-mono">Fan Discussion Board</p>
-                <span className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 bg-emerald-500/10 border border-emerald-500/20 text-[9px] font-bold uppercase tracking-wider text-emerald-400">
-                  <Activity className="h-2 w-2" /> Live
-                </span>
-              </div>
+        <div className="relative z-10 mx-auto max-w-6xl px-3 pb-4 pt-[calc(6.5rem+env(safe-area-inset-top,0px))] sm:px-5 sm:pb-6 sm:pt-[calc(8rem+env(safe-area-inset-top,0px))] md:px-8 md:pt-[calc(8.5rem+env(safe-area-inset-top,0px))] md:pb-7">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+            <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
+              <p className="community-kicker"><Sparkles className="h-4 w-4" /> Las Vegas · Fan community</p>
               {/* One line on phones — at two stacked lines plus the intro
                   paragraph, the first real post sat 2–3 screens down. */}
-              <h1 className="font-display text-3xl sm:text-6xl md:text-7xl uppercase tracking-tight leading-[0.92]">
-                <span className="sm:block">Footy Fan </span>
-                <span className="sm:block bg-gradient-to-r from-primary via-accent to-primary bg-clip-text text-transparent">Forum</span>
+              <h1 className="font-display text-4xl sm:text-6xl uppercase tracking-tight leading-[0.92]">
+                <span className="text-foreground">Footy Fan </span>
+                <span className="text-accent">Forum</span>
               </h1>
-              <p className="mt-3 hidden max-w-md text-sm leading-6 text-muted-foreground/60 sm:mt-4 sm:block sm:leading-relaxed">
-                Connect with fellow Rugby League fans heading to Las Vegas. Share tips, plan meetups, and get the inside word on the takeover.
+              <p className="mt-3 hidden max-w-md text-sm leading-6 text-muted-foreground sm:mt-4 sm:block sm:leading-relaxed">
+                Find fans in your section, compare travel plans and make your match tips.
               </p>
             </motion.div>
 
@@ -1380,7 +1301,7 @@ export default function Forum() {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.15, duration: 0.5 }}
-              className="hidden w-full grid-cols-3 border border-border/40 bg-card/20 cmd-glass divide-x divide-border/30 sm:grid lg:w-auto"
+              className="community-stats hidden w-full grid-cols-3 border border-border/40 bg-card/20 cmd-glass divide-x divide-border/30 sm:grid lg:w-auto"
             >
               {[
                 { icon: MessageSquare, value: allThreads.length, label: "Threads" },
@@ -1393,9 +1314,9 @@ export default function Forum() {
                   </div>
                   <div>
                     <p className="font-display text-xl tabular-nums text-foreground leading-none">
-                      {isLoadingPosts ? <span className="text-muted-foreground/40">—</span> : <AnimatedNumber value={value} />}
+                      {isLoadingPosts ? <span className="text-muted-foreground">—</span> : <AnimatedNumber value={value} />}
                     </p>
-                    <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-muted-foreground/40">{label}</p>
+                    <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-muted-foreground">{label}</p>
                   </div>
                 </div>
               ))}
@@ -1405,7 +1326,7 @@ export default function Forum() {
                 nothing rather than animating 0 THREADS · 0 MEMBERS — a brand
                 new visitor's first impression shouldn't be a dead forum. */}
             {!isLoadingPosts && (
-              <p className="text-[10px] font-mono font-bold uppercase tracking-[0.2em] text-muted-foreground/50 sm:hidden">
+              <p className="text-sm font-medium text-slate-300 sm:hidden">
                 {allThreads.length} threads · {totalReplies} replies · {uniqueMembers} members
               </p>
             )}
@@ -1415,57 +1336,10 @@ export default function Forum() {
 
       {/* ━━━ MAIN CONTENT ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
       <div className="forum-mobile-content mx-auto max-w-6xl px-2 pb-[calc(9rem+var(--safe-bottom))] pt-4 sm:px-5 sm:py-6 md:px-8 md:py-8">
-        <ForumQuickActionRail
-          onStartDiscussion={openDiscussionComposer}
-          onOpenTools={() => {
-            // Switching the tab alone looked like a dead tap (the reported
-            // "Fan tools doesn't go anywhere" bug on the apps): on phones the
-            // tools panel mounts BELOW the rail + Trending + ad blocks, well
-            // under the fold, and on desktop that panel is lg:hidden entirely
-            // (the tools live in the right sidebar). Scroll to whichever
-            // container actually hosts the tools on this breakpoint.
-            setMobileTab("tools");
-            requestAnimationFrame(() => {
-              const desktop = window.matchMedia?.("(min-width: 1024px)")?.matches;
-              document
-                .getElementById(desktop ? "forum-compose-sidebar" : "forum-mobile-tabs")
-                ?.scrollIntoView({ behavior: "smooth", block: "start" });
-            });
-          }}
-        />
 
-        {/* Trending — desktop only, and only once there are enough threads
-            that "top 3 by likes" isn't just the same three cards the phone
-            reader is about to scroll past anyway. */}
-        {allThreads.length >= 8 && (
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.2 }}
-            className="hidden border border-border/40 bg-card/20 cmd-glass overflow-hidden mb-6 lg:block"
-          >
-            <div className="h-[2px] w-full bg-gradient-to-r from-primary via-accent to-primary" />
-            <div className="p-4">
-              <div className="flex items-center gap-2 mb-3">
-                <TrendingUp className="h-3.5 w-3.5 text-primary" />
-                <span className="text-[9px] font-bold uppercase tracking-[0.35em] text-primary">Trending Now</span>
-                <div className="flex-1" />
-                <span className="text-[10px] font-mono text-muted-foreground/30">Updated live</span>
-              </div>
-              <div className="grid gap-2 sm:grid-cols-3">
-                {[...allThreads].sort((a, b) => getEngagement(b).likes - getEngagement(a).likes).slice(0, 3).map((t, i) => (
-                  <TrendingCard key={t.id} thread={t} rank={i + 1} onClick={() => handleOpenThread(t)} />
-                ))}
-              </div>
-            </div>
-          </motion.div>
-        )}
-
-        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,_1fr)_320px]">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,_1fr)_340px]">
           {/* ━━━ LEFT: Feed ━━━ */}
-          <div className="min-w-0 space-y-4">
-            {/* Live Activity Ticker */}
-            <LiveActivityTicker threads={allThreads} />
+          <div id="forum-mobile-tabs" className="scroll-mt-[calc(5.5rem+var(--safe-top))] min-w-0 space-y-4">
 
             {/* Draft Recovered Banner */}
             <AnimatePresence>
@@ -1478,7 +1352,7 @@ export default function Forum() {
                 >
                   <div className="flex items-center justify-between gap-2 border border-amber-500/25 bg-amber-500/[0.06] px-3 py-2">
                     <p className="text-xs text-amber-300"><Sparkles className="inline h-3 w-3 mr-1" />Draft recovered from your previous session.</p>
-                    <button type="button" onClick={() => setDraftRecovered(false)} className="text-amber-300/60 hover:text-amber-300 transition-colors">
+                    <button type="button" aria-label="Dismiss recovered draft notice" onClick={() => setDraftRecovered(false)} className="text-amber-300/60 hover:text-amber-300 transition-colors">
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
@@ -1486,274 +1360,173 @@ export default function Forum() {
               )}
             </AnimatePresence>
 
-            {/* Mobile Tab Selector Segmented Control */}
-            <div id="forum-mobile-tabs" className="flex scroll-mt-[calc(4.5rem+var(--safe-top))] border border-border bg-card/30 p-1 mb-4 lg:hidden">
-              <button
-                type="button"
-                onClick={() => setMobileTab("feed")}
-                className={`relative flex-1 flex min-h-11 items-center justify-center text-xs font-bold uppercase tracking-wider transition-colors duration-200 cursor-pointer ${
-                  mobileTab === "feed" ? "text-foreground font-extrabold" : "text-slate-400"
-                }`}
-              >
-                Discussions
-                {mobileTab === "feed" && (
-                  <motion.div
-                    layoutId="forum-mobile-active-tab-glow"
-                    className="absolute inset-0 bg-muted/30 border border-border/50"
-                    style={{ boxShadow: "0 0 10px hsl(var(--primary)/0.3)" }}
-                  />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setMobileTab("tools")}
-                className={`relative flex-1 flex min-h-11 items-center justify-center text-xs font-bold uppercase tracking-wider transition-colors duration-200 cursor-pointer ${
-                  mobileTab === "tools" ? "text-foreground font-extrabold" : "text-slate-400"
-                }`}
-              >
-                Fan Tools
-                {mobileTab === "tools" && (
-                  <motion.div
-                    layoutId="forum-mobile-active-tab-glow"
-                    className="absolute inset-0 bg-muted/30 border border-border/50"
-                    style={{ boxShadow: "0 0 10px hsl(var(--primary)/0.3)" }}
-                  />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setMobileTab("saved")}
-                className={`relative flex-1 flex min-h-11 items-center justify-center gap-1 text-xs font-bold uppercase tracking-wider transition-colors duration-200 cursor-pointer ${
-                  mobileTab === "saved" ? "text-foreground font-extrabold" : "text-slate-400"
-                }`}
-              >
-                <Bookmark className="h-3 w-3" />
-                Saved
-                {mobileTab === "saved" && (
-                  <motion.div
-                    layoutId="forum-mobile-active-tab-glow"
-                    className="absolute inset-0 bg-muted/30 border border-border/50"
-                    style={{ boxShadow: "0 0 10px hsl(var(--primary)/0.3)" }}
-                  />
-                )}
-              </button>
+            <div className="community-nav">
+              <CommunityTabs options={views} value={view} onChange={switchView} label="Forum view" savedCount={savedCount} />
             </div>
 
-            {/* Mobile Tab Content: Tools */}
-            {mobileTab === "tools" ? (
-              <div className="space-y-4 lg:hidden">
-                <FanRankCard />
-                <DailyMissions />
-                <Suspense fallback={<div className="h-64 bg-card/10 animate-pulse border border-border/10" />}>
-                  <ScorePredictor
-                    onSharePrediction={(matchup, homeScore, awayScore) => {
-                      const home = matchup.home_team;
-                      const away = matchup.away_team;
-                      const label = matchup.label || "NRL Fixture";
-                      setEditTarget(null); // tool content primes a NEW post, never an edit
-                      setDraft((d) => ({
-                        ...d,
-                        title: `[Tip] ${home} ${homeScore} - ${awayScore} ${away}`,
-                        body: `My footy tip for ${label}: ${home} ${homeScore} - ${awayScore} ${away}. Who are you backing?`,
-                        category: "MatchDay",
-                      }));
-                      setShowMobileCompose(true);
-                    }}
-                  />
-                </Suspense>
-                <Suspense fallback={<div className="h-64 bg-card/10 animate-pulse border border-border/10" />}>
-                  <StadiumSeatPlanner
-                    onFilterSearch={(q) => { setSearchQuery(q); setMobileTab("feed"); }}
-                    onClaimSeat={(q) => {
-                      setEditTarget(null); // tool content primes a NEW post, never an edit
-                      setDraft((d) => ({
-                        ...d,
-                        title: `[${q}] Supporter Meetup!`,
-                        body: `Hey fellow fans! I am sitting in ${q}. Let's coordinate and sync up at the game!`,
-                        category: "MatchDay",
-                      }));
-                      setShowMobileCompose(true);
-                      try {
-                        localStorage.setItem("rlt_seat_claimed", q);
-                        window.dispatchEvent(new CustomEvent("rlt_badge_event", { detail: { action: "claim_seat" } }));
-                      } catch (err) {}
-                    }}
-                    currentSearch={searchQuery}
-                  />
-                </Suspense>
-                <Suspense fallback={<div className="h-28 bg-card/10 animate-pulse border border-border/10" />}>
-                  <SlotMachineBadgeUnlock />
-                </Suspense>
-                <TopContributors allThreads={allThreads} />
-                <OnlineUsersWidget threads={allThreads} />
-                <a
-                  href="https://www.facebook.com/groups/663237792349090"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center gap-3 border border-[#1877F2]/20 bg-[#1877F2]/[0.04] px-4 py-3.5 group hover:bg-[#1877F2]/[0.08] transition-all"
-                >
-                  <svg viewBox="0 0 24 24" className="h-6 w-6 text-[#1877F2] shrink-0" fill="currentColor"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-bold text-foreground">Join NRL Las Vegas on Facebook</p>
-                    <p className="text-[10px] text-muted-foreground font-mono mt-0.5">16.8k members · Meetups, tickets, travel tips</p>
-                  </div>
-                  <svg viewBox="0 0 24 24" className="h-4 w-4 text-[#1877F2] shrink-0 group-hover:translate-x-0.5 transition-transform" fill="none" stroke="currentColor" strokeWidth="2"><path d="M7 17L17 7M17 7H7M17 7v10"/></svg>
-                </a>
-                <CollapsibleGuidelines />
-              </div>
-            ) : mobileTab === "saved" ? (
-              <div className="space-y-4 lg:hidden">
-                {(() => {
-                  const savedThreads = allThreads.filter((t) => savedPostIds.includes(t.id));
-                  if (savedThreads.length === 0) {
-                    return (
-                      <div className="flex flex-col items-center justify-center py-16 text-center border border-border/30 bg-card/20">
-                        <Bookmark className="h-10 w-10 text-muted-foreground/30 mb-4" />
-                        <p className="text-sm font-bold text-foreground mb-1">No saved posts yet</p>
-                        <p className="text-xs text-muted-foreground/50 max-w-xs">Save threads from the forum to find them here.</p>
-                      </div>
-                    );
-                  }
-                  return savedThreads.map((post, index) => {
-                    const isActiveThread = activeReplyId && (activeReplyId === post.id || containsActiveReply(post, activeReplyId));
-                    const activeReplyDraftSaved = isActiveThread ? (replyDrafts[activeReplyId] || emptyReply) : emptyReply;
-                    return (
-                      <ForumPostCard
-                        key={post.id} post={post} index={index}
-                        isAuthenticated={isAuthenticated} user={user} isModerator={isModerator}
-                        appReady={appParams.hasBase44Config} isSubmitting={createMutation.isPending || updateMutation.isPending}
-                        replyOpen={activeReplyId === post.id}
-                        replyDraft={activeReplyId === post.id ? (replyDrafts[post.id] || emptyReply) : emptyReply}
-                        onToggleReply={handleToggleReply}
-                        onUpdateReply={updateReplyDraft}
-                        onReply={handleReply}
-                        onOpenThread={handleOpenThread}
-                        onDeletePost={handleDelete}
-                        onEditPost={handleEditPost}
-                        replyApi={replyApi}
-                        activeReplyDraft={activeReplyDraftSaved}
-                        authorPostCounts={authorPostCounts}
-                        authorReplyCounts={authorReplyCounts}
-                        resolveAvatar={avatarFor}
-                        resolveMeta={forumMetaFor}
-                        reactionProfiles={profileById}
+            <div hidden={view !== "tools"} className="space-y-4">
+                <CommunityTabs options={tools} value={fanTool} onChange={setFanTool} label="Fan tools" />
+                {(tipsMounted || showingTips) && (
+                  <div hidden={!showingTips}>
+                    <Suspense fallback={<div className="h-64 bg-card/10 animate-pulse border border-border/10" />}>
+                      <ScorePredictor
+                        onSharePrediction={(matchup, homeScore, awayScore) => {
+                          const home = matchup.home_team;
+                          const away = matchup.away_team;
+                          const label = matchup.label || "NRL Fixture";
+                          prepareFanPost(
+                            `[Tip] ${home} ${homeScore} - ${awayScore} ${away}`,
+                            `My tip for ${label}: ${home} ${homeScore} - ${awayScore} ${away}. Who are you backing?`
+                          );
+                        }}
                       />
-                    );
-                  });
-                })()}
-              </div>
-            ) : null}
+                    </Suspense>
+                  </div>
+                )}
+                {view === "tools" && fanTool === "seats" && (
+                  <Suspense fallback={<div className="h-64 bg-card/10 animate-pulse border border-border/10" />}>
+                    <StadiumSeatPlanner
+                      onFilterSearch={searchSeats}
+                      onClaimSeat={(q) => {
+                        if (!prepareFanPost(
+                          `[${q}] Supporter meetup`,
+                          `I’m in ${q}. Who else is sitting nearby and keen to meet up at the game?`
+                        )) return;
+                        try {
+                          localStorage.setItem("rlt_seat_claimed", q);
+                          window.dispatchEvent(new CustomEvent("rlt_badge_event", { detail: { action: "claim_seat" } }));
+                        } catch (err) {}
+                      }}
+                      threads={allThreads}
+                    />
+                  </Suspense>
+                )}
+                {view === "tools" && fanTool === "badges" && (
+                  <Suspense fallback={<div className="h-28 bg-card/10 animate-pulse border border-border/10" />}>
+                    <SlotMachineBadgeUnlock />
+                  </Suspense>
+                )}
+                {view === "tools" && <div className="space-y-4 lg:hidden">
+                  <FanRankCard />
+                  <DailyMissions />
+                  <TopContributors allThreads={allThreads} />
+                  <OnlineUsersWidget threads={allThreads} />
+                  <a
+                    href="https://www.facebook.com/groups/663237792349090"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-3 border border-[#1877F2]/20 bg-[#1877F2]/[0.04] px-4 py-3.5 group hover:bg-[#1877F2]/[0.08] transition-all"
+                  >
+                    <svg viewBox="0 0 24 24" className="h-6 w-6 text-[#1877F2] shrink-0" fill="currentColor"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-bold text-foreground">Join NRL Las Vegas on Facebook</p>
+                      <p className="text-xs text-muted-foreground mt-0.5">Meetups, tickets and travel tips</p>
+                    </div>
+                    <svg viewBox="0 0 24 24" className="h-4 w-4 text-[#1877F2] shrink-0 group-hover:translate-x-0.5 transition-transform" fill="none" stroke="currentColor" strokeWidth="2"><path d="M7 17L17 7M17 7H7M17 7v10"/></svg>
+                  </a>
+                  <CollapsibleGuidelines />
+                </div>}
+            </div>
 
-            {/* Mobile Tab Content: Feed */}
-            <div className={mobileTab === "feed" ? "space-y-4" : "hidden lg:block lg:space-y-4"}>
+            {view !== "tools" && <div className="space-y-4">
+              {/* Start-a-discussion prompt. Many members are older and not
+                  confident with tech; the forum went unused because it wasn't
+                  obvious how to post. This sits above the search bar so it is
+                  never under the fold on a phone, and carries no breakpoint
+                  class — it is for everyone. */}
+              <motion.button
+                type="button"
+                onClick={openDiscussionComposer}
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.05 }}
+                className="forum-start-prompt group flex w-full items-center gap-3 border p-3 text-left transition-colors sm:p-4"
+              >
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-lg shadow-primary/30">
+                  <Pencil className="h-5 w-5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-base font-bold text-foreground sm:text-lg">Start a new discussion</span>
+                  <span className="mt-0.5 block text-sm text-muted-foreground">Ask the other fans a question, or share something about the trip.</span>
+                </span>
+                <ArrowRight className="hidden h-5 w-5 shrink-0 text-primary sm:block transition-transform group-hover:translate-x-1" />
+              </motion.button>
+
               {/* Search + Filter Bar */}
               <motion.div
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.1 }}
-                className="border border-border/40 bg-card/20 cmd-glass overflow-hidden"
+                className="community-search border border-border/60 cmd-glass"
               >
                 <div className="space-y-3 p-3 sm:p-4">
                   {/* Search + Sort row */}
                   <div className="flex flex-col gap-3 sm:flex-row">
                     <div className="relative flex-1">
-                      <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/30" />
+                      <Search className="absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground pointer-events-none" />
                       <Input
                         id="forum-search-input"
-                        placeholder="Search discussions… (press / to focus)"
+                        aria-label="Search discussions and replies"
+                        aria-keyshortcuts="/"
+                        placeholder={view === "saved" ? "Search saved posts" : "Search discussions"}
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="h-11 rounded-none border-border/50 bg-background/60 pl-9 text-sm"
+                        className="h-11 rounded-none border-border/50 bg-background/60 pl-10 pr-11 text-sm"
                       />
                       {searchQuery && (
-                        <button type="button" onClick={() => setSearchQuery("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground/30 hover:text-foreground transition-colors">
-                          <X className="h-3 w-3" />
+                        <button type="button" onClick={() => setSearchQuery("")} aria-label="Clear search" className="absolute right-0 top-1/2 flex h-11 w-11 items-center justify-center -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors">
+                          <X className="h-4 w-4" />
                         </button>
                       )}
                     </div>
                     <SortTabs active={sortBy} onChange={setSortBy} />
 
-                    {/* Desktop's only way to start a thread was the composer
-                        in the right-hand sidebar, roughly 1000px down the
-                        page — the compose FAB is lg:hidden and the mobile
-                        sheet is too. So on a laptop the forum looked like it
-                        had no "new discussion" button at all. */}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={openDiscussionComposer}
-                      className="hidden h-11 shrink-0 items-center justify-center gap-2 border border-primary bg-primary px-4 text-[10px] font-bold uppercase tracking-[0.2em] text-primary-foreground transition-colors hover:bg-primary/90 lg:inline-flex"
+                      className="community-topics"
+                      aria-expanded={topicsOpen}
+                      aria-controls="forum-topics"
+                      onClick={() => { selectionChanged(); setTopicsOpen((open) => !open); }}
                     >
-                      <MessageSquare className="h-3.5 w-3.5" />
-                      New Discussion
+                      <SlidersHorizontal className="h-4 w-4 text-accent" />
+                      {getCategoryMeta(selectedCategory).label}
+                      <ChevronDown className="h-4 w-4" />
                     </button>
+                    <select
+                      aria-label="Filter discussions"
+                      className="h-11 flex-[1_1_8.5rem] rounded-lg border border-white/15 bg-background/60 px-3 text-sm"
+                      value={userFilter}
+                      onChange={(e) => { selectionChanged(); setUserFilter(e.target.value); }}
+                    >
+                      {filters.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                    </select>
                   </div>
-
-                  {/* Categories collapsed into a sticky horizontal rail on mobile, flex on desktop */}
-                  <div className="forum-filter-rail gap-2 pb-2 scroll-smooth md:flex md:flex-wrap md:mx-0 md:px-0" style={{ WebkitMaskImage: 'linear-gradient(to right, transparent, black 3%, black 97%, transparent)', maskImage: 'linear-gradient(to right, transparent, black 3%, black 97%, transparent)' }}>
-                    {categories.map((cat) => (
-                      <CategoryPill
-                        key={cat.value}
-                        value={cat.value}
-                        isActive={selectedCategory === cat.value}
-                        onClick={() => setSelectedCategory(cat.value)}
-                        count={categoryCounts[cat.value] || 0}
-                      />
-                    ))}
+                  <div id="forum-topics" hidden={!topicsOpen}>
+                    <div className="forum-filter-rail gap-2">
+                      {categories.map((cat) => (
+                        <CategoryPill
+                          key={cat.value}
+                          value={cat.value}
+                          isActive={selectedCategory === cat.value}
+                          onClick={() => { selectionChanged(); setSelectedCategory(cat.value); setTopicsOpen(false); }}
+                          count={categoryCounts[cat.value] || 0}
+                        />
+                      ))}
+                    </div>
                   </div>
-
-                  {/* My Threads & Mentions for signed in users */}
-                  {isAuthenticated && (
-                    <div className="flex flex-wrap items-center gap-2 border-t border-border/10 pt-2 text-[10px] font-bold uppercase tracking-wider">
-                      <span className="text-muted-foreground/50">Show:</span>
-                      <button
-                        type="button"
-                        onClick={() => setUserFilter("all")}
-                        className={`px-2.5 py-1 transition-all border cursor-pointer ${
-                          userFilter === "all" ? "border-primary bg-primary/10 text-foreground" : "border-border/30 text-slate-400 hover:text-white"
-                        }`}
-                      >
-                        All Posts
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setUserFilter("my_threads")}
-                        className={`px-2.5 py-1 transition-all border cursor-pointer ${
-                          userFilter === "my_threads" ? "border-primary bg-primary/10 text-foreground" : "border-border/30 text-slate-400 hover:text-white"
-                        }`}
-                      >
-                        My Threads
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setUserFilter("mentions")}
-                        className={`px-2.5 py-1 transition-all border cursor-pointer ${
-                          userFilter === "mentions" ? "border-primary bg-primary/10 text-foreground" : "border-border/30 text-slate-400 hover:text-white"
-                        }`}
-                      >
-                        Mentions
+                  {(selectedCategory !== "All" || searchQuery || sortBy !== "latest" || userFilter !== "all") && (
+                    <div className="flex items-center justify-between gap-3 border-t border-white/10">
+                      <p role="status" className="text-sm text-muted-foreground">
+                        {filteredThreads.length} {filteredThreads.length === 1 ? "discussion" : "discussions"}
+                      </p>
+                      <button type="button" onClick={clearAllFilters} className="min-h-11 text-sm font-semibold text-accent">
+                        Clear filters
                       </button>
                     </div>
                   )}
-
-                  {/* Summary */}
-                  <div className="flex min-w-0 items-center justify-between gap-3 border-t border-border/20 pt-1">
-                    <p className="text-[9px] font-mono text-muted-foreground/30">
-                      {filteredThreads.length} {filteredThreads.length === 1 ? "thread" : "threads"}
-                      {selectedCategory !== "All" ? ` in ${getCategoryMeta(selectedCategory).label}` : ""}
-                      {searchQuery ? ` matching "${searchQuery}"` : ""}
-                      {sortBy !== "latest" ? ` · sorted by ${sortBy}` : ""}
-                      {userFilter !== "all" ? ` · filtered by ${userFilter}` : ""}
-                    </p>
-                    {(selectedCategory !== "All" || searchQuery || sortBy !== "latest" || userFilter !== "all") && (
-                      <button
-                        type="button"
-                        onClick={clearAllFilters}
-                        className="text-[9px] font-bold uppercase tracking-wider text-primary/60 hover:text-primary transition-colors"
-                      >
-                        Clear all
-                      </button>
-                    )}
-                  </div>
                 </div>
               </motion.div>
 
@@ -1765,62 +1538,29 @@ export default function Forum() {
                 {selectedCategory === "JerseySwap" && (
                   <Link
                     to="/swap"
-                    className="mb-4 flex items-center justify-between gap-3 border border-purple-400/30 bg-purple-500/[0.06] px-4 py-3 transition-colors hover:bg-purple-500/[0.12]"
+                    className="mb-4 flex items-center justify-between gap-3 border rounded-xl border-accent/30 bg-card/90 px-4 py-3 transition-colors hover:bg-card"
                   >
                     <div className="min-w-0">
-                      <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-purple-300">Swap Board</p>
+                      <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-accent">Swap Board</p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
                         List your jersey, see who wants it, and get matched — confirmed swaps earn chips and a badge.
                       </p>
                     </div>
-                    <span className="shrink-0 border border-purple-400/40 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-purple-300">
+                    <span className="shrink-0 border border-accent/40 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-accent">
                       Open board
                     </span>
                   </Link>
                 )}
 
                 {selectedCategory === "MatchDay" && (
-                  <motion.div
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: "auto" }}
-                    exit={{ opacity: 0, height: 0 }}
-                    className="overflow-hidden space-y-4 mb-4 hidden lg:block"
-                  >
-                    <div className="grid gap-4">
-                      <Suspense fallback={<div className="h-72 bg-card/10 animate-pulse border border-border/10" />}>
-                        <StadiumSeatPlanner
-                          onFilterSearch={(q) => setSearchQuery(q)}
-                          onClaimSeat={(q) => {
-                            setDraft((d) => ({
-                              ...d,
-                              title: `[${q}] Supporter Meetup!`,
-                              body: `Hey fellow fans! I am sitting in ${q}. Let's coordinate and sync up at the game!`,
-                              category: "MatchDay",
-                            }));
-                            try {
-                              localStorage.setItem("rlt_seat_claimed", q);
-                              window.dispatchEvent(new CustomEvent("rlt_badge_event", { detail: { action: "claim_seat" } }));
-                            } catch (err) {}
-                          }}
-                          currentSearch={searchQuery}
-                        />
-                      </Suspense>
-                    </div>
-                  </motion.div>
+                  <button type="button" onClick={() => { selectionChanged(); setFanTool("seats"); setView("tools"); scrollToForum(); }} className="flex min-h-12 w-full items-center justify-between rounded-lg border border-accent/30 bg-card/90 px-4 text-sm font-bold text-accent">
+                    Find fans in your section <ArrowRight className="h-4 w-4" />
+                  </button>
                 )}
               </AnimatePresence>
 
-              {/* One obvious compose button (Mobile Only) */}
-              <button
-                type="button"
-                onClick={() => setShowMobileCompose(true)}
-                className="w-full flex items-center justify-center gap-2 border border-dashed border-primary/40 bg-primary/5 py-3.5 text-xs font-bold uppercase tracking-wider text-primary hover:bg-primary/10 transition-colors lg:hidden mb-4 cursor-pointer"
-              >
-                <MessageSquare className="h-4 w-4" /> Start a New Discussion
-              </button>
-
               {/* Thread Feed */}
-              <div className="space-y-3">
+              <div className="community-feed space-y-4">
                 {/* Loading skeletons while threads load */}
                 {isLoadingPosts && threadsToRender.length === 0 && [1, 2, 3, 4].map((i) => (
                   <div key={i} className="border border-border/40 bg-card/20 p-5">
@@ -1879,63 +1619,73 @@ export default function Forum() {
                   </div>
                 )}
 
-                {!isLoadingPosts && filteredThreads.length === 0 && (
+                {feedError && !posts.length && (
+                  <div role="alert" className="community-empty">
+                    <p>We couldn’t load the discussions.</p>
+                    <Button onClick={() => retryPosts()}>Try again</Button>
+                  </div>
+                )}
+                {!isLoadingPosts && !feedError && filteredThreads.length === 0 && (view === "saved" && savedCount === 0 ? (
+                  <div className="community-empty">
+                    <Bookmark className="h-7 w-7 text-accent" />
+                    <strong>No saved posts yet</strong>
+                    <p>Use the bookmark on any discussion to save it on this device.</p>
+                    <Button onClick={() => switchView("feed")}>Browse discussions</Button>
+                  </div>
+                ) : (
                   <EmptyState
                     onClearFilters={clearAllFilters}
-                    onSelectCategory={(cat) => { setSelectedCategory(cat); setSearchQuery(""); setSortBy("latest"); }}
+                    onSelectCategory={(cat) => { clearAllFilters(); setSelectedCategory(cat); }}
                     onStartDiscussion={openDiscussionComposer}
                     category={selectedCategory}
                     searchQuery={searchQuery}
                   />
-                )}
+                ))}
               </div>
-            </div>
+            </div>}
+            <nav className="community-links" aria-label="More for fans">
+              <Link to="/swap"><Shirt /> Jersey swap</Link>
+              <Link to="/#travel"><Plane /> Travel</Link>
+              <Link to="/store"><ShoppingBag /> Shop</Link>
+            </nav>
           </div>
 
           {/* ━━━ RIGHT: Sidebar ━━━ */}
           <div id="forum-compose-sidebar" className="hidden lg:block scroll-mt-28 lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto cmd-scrollbar">
-            <div className="mb-6"><FanRankCard /></div>
-            <div className="mb-6"><DailyMissions /></div>
-            <AdSlot position="sidebar" size="medium-rectangle" className="mb-6 w-full" />
+            <button
+              type="button"
+              onClick={openDiscussionComposer}
+              className="mb-3 hidden h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary text-sm font-bold text-primary-foreground transition-colors hover:bg-primary/90 lg:inline-flex"
+            >
+              <MessageSquare className="h-4 w-4" />
+              New Discussion
+            </button>
+            <LiveActivityTicker threads={allThreads} />
             <Suspense fallback={<div className="h-96 bg-card/10 animate-pulse border border-border/10" />}>
               <ComposeSidebar
                 editTarget={editTarget}
-                onCancelEdit={() => { setEditTarget(null); setDraft(emptyPost); }}
+                onCancelEdit={() => { setEditTarget(null); setDraft(previousDraft.current); }}
                 draft={draft} setDraft={setDraft}
                 isAuthenticated={isAuthenticated} user={user}
                 submittedForReview={submittedForReview}
                 onSubmit={handlePost} isPending={createMutation.isPending || updateMutation.isPending}
                 allThreads={allThreads}
                 people={mentionPeople}
-                onFilterSearch={(q) => setSearchQuery(q)}
-                onClaimSeat={(q) => {
-                  setEditTarget(null); // tool content primes a NEW post, never an edit
-                  setDraft((d) => ({
-                    ...d,
-                    title: `[${q}] Supporter Meetup!`,
-                    body: `Hey fellow fans! I am sitting in ${q}. Let's coordinate and sync up at the game!`,
-                    category: "MatchDay",
-                  }));
-                  window.scrollTo({ top: 300, behavior: "smooth" });
-                  try {
-                    localStorage.setItem("rlt_seat_claimed", q);
-                    window.dispatchEvent(new CustomEvent("rlt_badge_event", { detail: { action: "claim_seat" } }));
-                  } catch (err) {}
-                }}
-                searchQuery={searchQuery}
-                onSharePrediction={(matchup, homeScore, awayScore) => {
-                  const home = matchup.home_team;
-                  const away = matchup.away_team;
-                  const label = matchup.label || "Opening Showdown";
-                  setEditTarget(null); // tool content primes a NEW post, never an edit
-                  setDraft((d) => ({
-                    ...d,
-                    title: `[Prediction] ${home} ${homeScore} - ${awayScore} ${away}`,
-                    body: `Here is my match prediction for ${label}: ${home} ${homeScore} - ${awayScore} ${away}! Let's go! What are your score predictions?`,
-                    category: "MatchDay",
-                  }));
-                  window.scrollTo({ top: 300, behavior: "smooth" });
-                }}
+                extras={
+                  <div className="space-y-4">
+                    {allThreads.length >= 8 && (
+                      <section className="community-trending">
+                        <h2 className="community-kicker"><TrendingUp className="h-4 w-4" /> Most liked</h2>
+                        {[...allThreads].sort((a, b) => getEngagement(b).likes - getEngagement(a).likes).slice(0, 3).map((t, i) => (
+                          <TrendingCard key={t.id} thread={t} rank={i + 1} onClick={() => handleOpenThread(t)} />
+                        ))}
+                      </section>
+                    )}
+                    <FanRankCard />
+                    <DailyMissions />
+                    <AdSlot position="sidebar" size="medium-rectangle" className="w-full" />
+                  </div>
+                }
               />
             </Suspense>
           </div>
@@ -1985,12 +1735,12 @@ export default function Forum() {
               exit={{ opacity: 0 }} 
               transition={{ duration: 0.2, ease: "linear" }}
               style={{ willChange: "opacity" }}
-              className="fixed inset-0 z-50 bg-black/65 lg:hidden" 
+              className="fixed inset-0 z-[200] bg-black/65 lg:hidden"
               onClick={() => {
                 setShowMobileCompose(false);
                 if (editTarget) {
                   setEditTarget(null);
-                  setDraft(emptyPost);
+                  setDraft(previousDraft.current);
                 }
               }}
             />
@@ -2005,7 +1755,7 @@ export default function Forum() {
                   ? { top: `${composeViewport.top}px`, bottom: "auto", height: `${composeViewport.height}px`, maxHeight: `${composeViewport.height}px` }
                   : {}),
               }}
-              className="ios-sheet ios-scroll fixed inset-x-0 bottom-0 z-50 max-h-[88dvh] overflow-y-auto border-t border-border bg-card/95 pb-[calc(1.25rem+var(--safe-bottom))] cmd-scrollbar lg:hidden"
+              className="ios-sheet ios-scroll fixed inset-x-0 bottom-0 z-[200] max-h-[88dvh] overflow-y-auto border-t border-border bg-card pb-[calc(1.25rem+var(--safe-bottom))] cmd-scrollbar lg:hidden"
               role="dialog"
               aria-modal="true"
               aria-labelledby="forum-mobile-compose-title"
@@ -2025,7 +1775,7 @@ export default function Forum() {
                       setShowMobileCompose(false);
                       if (editTarget) {
                         setEditTarget(null);
-                        setDraft(emptyPost);
+                        setDraft(previousDraft.current);
                       }
                     }}
                     className="touch-target flex items-center justify-center border border-border/30 text-slate-300 transition-colors hover:border-border hover:text-foreground"
@@ -2062,12 +1812,12 @@ export default function Forum() {
                       <span className="text-xs font-bold text-foreground">{user?.full_name || user?.email}</span>
                     </div>
                   <Select value={draft.category} onValueChange={(v) => setDraft({ ...draft, category: v })}>
-                    <SelectTrigger className="h-11 rounded-none border-border bg-background text-left text-sm"><SelectValue /></SelectTrigger>
+                    <SelectTrigger aria-label="Category" className="h-11 rounded-none border-border bg-background text-left text-sm"><SelectValue /></SelectTrigger>
                     <SelectContent>{categories.filter((c) => c.value !== "All").map((c) => <SelectItem key={c.value} value={c.value}>{getCategoryMeta(c.value).label}</SelectItem>)}</SelectContent>
                   </Select>
                   <label htmlFor="mobile-compose-title" className="sr-only">Topic title</label>
                   <Input id="mobile-compose-title" required placeholder="Topic title" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} className="h-11 rounded-none border-border bg-background text-sm" />
-                  <MentionTextarea required people={mentionPeople} placeholder="What's on your mind? Use @ to mention" value={draft.body} onChange={(val) => setDraft({ ...draft, body: val })} className="min-h-24 rounded-none border-border bg-background text-sm leading-relaxed resize-none" />
+                  <MentionTextarea aria-label="Discussion message" required people={mentionPeople} placeholder="What's on your mind? Use @ to mention" value={draft.body} onChange={(val) => setDraft({ ...draft, body: val })} className="min-h-24 rounded-none border-border bg-background text-sm leading-relaxed resize-none" />
                   <MediaAttach value={draft.media_url} onChange={(url) => setDraft({ ...draft, media_url: url })} />
                   <Button type="submit" disabled={!appParams.hasBase44Config || !draft.title || !draft.body || createMutation.isPending || updateMutation.isPending} size="mobile" className="w-full rounded-none bg-primary text-[10px] font-bold uppercase tracking-[0.2em] hover:bg-primary/90">
                     <Send className="mr-2 h-3 w-3" />
@@ -2084,7 +1834,7 @@ export default function Forum() {
       </AnimatePresence>
 
       {/* ━━━ MOBILE FAB ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      {mobileTab === "feed" && <MobileFAB onClick={() => setShowMobileCompose(true)} />}
+      {view !== "tools" && !showMobileCompose && !threadModalPost && !activeReplyId && <MobileFAB onClick={openDiscussionComposer} />}
 
       {/* ━━━ SCROLL TO TOP ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
       <ScrollToTopButton />

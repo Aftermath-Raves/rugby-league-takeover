@@ -1,11 +1,12 @@
-import React from "react";
+import React, { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { HelpCircle, MessageCircle, ShoppingBag, Plane, ShieldCheck } from "lucide-react";
+import { ArrowUpRight, CalendarDays, MessageCircle, ShoppingBag, Plane, Search, X } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { appParams } from "@/lib/app-params";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
-import { Button } from "@/components/ui/button";
+import "@/components/public/editorial.css";
 import { Link } from "react-router-dom";
+import { selectionChanged } from "@/lib/native/haptics";
 import BackgroundVideo, { DEFAULT_BACKGROUND_VIDEO_SOURCES } from "@/components/public/BackgroundVideo";
 
 const fallbackFaqs = [
@@ -31,8 +32,20 @@ const fallbackFaqs = [
   },
 ];
 
+const shortcuts = [
+  { icon: Plane, label: "Travel packages", to: "/#travel" },
+  { icon: CalendarDays, label: "Events & tickets", to: "/#events" },
+  { icon: ShoppingBag, label: "Merch shop", to: "/store" },
+  { icon: MessageCircle, label: "Fan forum", to: "/forum" },
+];
+
+const questionKey = (faq) => String(faq.id || faq.question);
+
 export default function Faq() {
-  const { data: faqs = [] } = useQuery({
+  const [query, setQuery] = useState("");
+  const [expanded, setExpanded] = useState([]);
+  const search = useRef(null);
+  const { data: faqs = [], isLoading } = useQuery({
     queryKey: ["faqs"],
     queryFn: () => base44.entities.Faq.list("sort_order", 200),
     enabled: appParams.hasBase44Config,
@@ -55,59 +68,103 @@ export default function Faq() {
     ? settingsRecords[0].background_video_urls
     : DEFAULT_BACKGROUND_VIDEO_SOURCES;
 
+  const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const matches = items.filter(({ question, answer }) => {
+    const content = [question, answer].join(" ").toLowerCase();
+    return terms.every((term) => content.includes(term));
+  });
+  const clearSearch = () => {
+    setQuery("");
+    search.current?.focus();
+  };
+  const allExpanded = matches.length > 0 && matches.every((item) => expanded.includes(questionKey(item)));
+  const toggleResults = () => {
+    selectionChanged();
+    const keys = matches.map(questionKey);
+    setExpanded((current) => allExpanded
+      ? current.filter((key) => !keys.includes(key))
+      : Array.from(new Set([...current, ...keys])));
+  };
+
   return (
-    <main className="relative min-h-dvh overflow-hidden bg-background px-5 pb-20 pt-[calc(7.25rem+env(safe-area-inset-top,0px))] text-foreground md:px-8">
+    <main className="rlt-reading-page relative min-h-dvh overflow-clip bg-background px-4 pb-20 pt-[calc(6.5rem+env(safe-area-inset-top,0px))] text-foreground md:px-8">
       <BackgroundVideo sources={videoSources} />
-      <div className="absolute inset-0 cmd-grid-bg opacity-25 pointer-events-none" />
-      <div className="absolute left-1/2 top-24 h-80 w-80 -translate-x-1/2 rounded-full bg-primary/10 blur-[120px] pointer-events-none" />
+      <div className="absolute inset-0 pointer-events-none bg-gradient-to-r from-background/80 to-background/20" />
 
-      <div className="relative z-10 mx-auto max-w-4xl">
-        <div className="border border-border/60 bg-card/40 p-6 cmd-glass md:p-10">
-          <p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.32em] text-primary">
-            <HelpCircle className="h-4 w-4" /> Official FAQ
-          </p>
-          <h1 className="mt-4 font-display text-5xl uppercase leading-none tracking-wide md:text-7xl">
-            Frequently Asked Questions
-          </h1>
-          <p className="mt-5 max-w-2xl text-sm leading-7 text-muted-foreground md:text-base">
-            Official answers for travel interest, Vegas events, merchandise, checkout and community features.
-          </p>
+      <div className="relative z-10 mx-auto max-w-6xl">
+        <header className="rlt-masthead">
+          <p>Supporter FAQ</p>
+          <h1>Vegas <span>questions</span></h1>
+          <p>Find answers about travel, tickets, merchandise and the fan community.</p>
+        </header>
 
-          <div className="mt-6 grid gap-3 sm:grid-cols-4">
-            {[{ icon: Plane, label: "Travel" }, { icon: ShieldCheck, label: "Events" }, { icon: ShoppingBag, label: "Store" }, { icon: MessageCircle, label: "Community" }].map((item) => {
-              const Icon = item.icon;
-              return (
-                <div key={item.label} className="border border-border/50 bg-background/35 p-3">
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start">
+          <section className="rlt-faq rlt-read-panel min-w-0 p-4 sm:p-7" aria-label="Frequently asked questions">
+            <div role="search" className="rlt-read-search">
+              <Search aria-hidden="true" />
+              <input
+                ref={search}
+                type="search"
+                placeholder="Search the FAQ"
+                aria-label="Search questions and answers"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              {query && <button type="button" aria-label="Clear search" onClick={clearSearch}><X size={18} /></button>}
+            </div>
+            <div className="mt-2 flex min-h-11 items-center justify-between gap-3">
+              <p role="status" className="rlt-result-count">
+                {isLoading ? "Loading questions…" : `${matches.length} ${matches.length === 1 ? "question" : "questions"}`}
+              </p>
+              {!isLoading && matches.length > 1 && (
+                <button
+                  className="min-h-11 text-sm font-semibold text-accent underline-offset-4 hover:underline"
+                  type="button"
+                  onClick={toggleResults}
+                >
+                  {allExpanded ? "Collapse all" : "Expand all"}
+                </button>
+              )}
+            </div>
+            {!isLoading && matches.length === 0 && (
+              <div className="py-8 text-center">
+                <p className="mb-4">No answers found. Try a shorter search.</p>
+                <button type="button" className="rlt-read-link" onClick={clearSearch}>Show all questions</button>
+              </div>
+            )}
+            {!isLoading && (
+              <Accordion type="multiple" value={expanded} onValueChange={(next) => { selectionChanged(); setExpanded(next); }} className="w-full">
+                {matches.map((faq, index) => (
+                  <AccordionItem key={questionKey(faq)} value={questionKey(faq)} className="rlt-answer">
+                    <AccordionTrigger className="min-w-0 gap-3 py-5 text-left text-base font-semibold leading-snug text-foreground hover:text-accent hover:no-underline data-[state=open]:text-accent">
+                      <span className="rlt-question-no" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+                      <span className="min-w-0 flex-1">{faq.question}</span>
+                    </AccordionTrigger>
+                    <AccordionContent className="max-w-prose whitespace-pre-wrap pb-5 text-[15px] leading-7 text-slate-200 sm:pl-11">
+                      {faq.answer || "More details coming soon."}
+                    </AccordionContent>
+                  </AccordionItem>
+                ))}
+              </Accordion>
+            )}
+          </section>
+
+          <nav className="rlt-shortcuts rlt-read-panel p-5" aria-label="Supporter shortcuts">
+            <h2 className="rlt-byline mb-4">Quick links</h2>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
+              {shortcuts.map(({ icon: Icon, label, to }) => (
+                <Link key={to} to={to} className="rlt-read-link">
                   <Icon className="h-4 w-4 text-primary" />
-                  <p className="mt-2 text-[10px] font-bold uppercase tracking-[0.22em] text-muted-foreground">{item.label}</p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        <section className="mt-8 border border-border bg-card/35 p-4 cmd-glass md:p-6" aria-label="Frequently asked questions">
-          <Accordion type="single" collapsible className="w-full">
-            {items.map((faq, index) => (
-              <AccordionItem key={faq.id || index} value={String(faq.id || index)} className="border-border/70">
-                <AccordionTrigger className="text-left font-display text-xl uppercase tracking-wide text-foreground hover:text-primary">
-                  {faq.question}
-                </AccordionTrigger>
-                <AccordionContent className="whitespace-pre-wrap text-sm leading-7 text-muted-foreground">
-                  {faq.answer || "More details coming soon."}
-                </AccordionContent>
-              </AccordionItem>
-            ))}
-          </Accordion>
-        </section>
-
-        <div className="mt-8 grid gap-3 sm:grid-cols-2">
-          <Button asChild className="h-12 rounded-none bg-primary font-bold uppercase tracking-widest text-primary-foreground hover:bg-primary/90">
-            <Link to="/#travel">Register travel interest</Link>
-          </Button>
-          <Button asChild variant="outline" className="h-12 rounded-none border-border font-bold uppercase tracking-widest">
-            <Link to="/store">Visit merch shop</Link>
-          </Button>
+                  {label}
+                  <ArrowUpRight className="ml-auto h-4 w-4" />
+                </Link>
+              ))}
+            </div>
+            <div className="mt-5 flex flex-wrap gap-x-4 border-t border-dashed border-border pt-2 text-sm text-muted-foreground">
+              <Link className="py-3 hover:text-accent" to="/shipping">Shipping</Link>
+              <Link className="py-3 hover:text-accent" to="/refunds">Refunds & exchanges</Link>
+            </div>
+          </nav>
         </div>
       </div>
     </main>

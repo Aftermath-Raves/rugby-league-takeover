@@ -1,4 +1,5 @@
 import React, { useState, useCallback } from "react";
+import { dashboardExport } from "./admin-data";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Download, Users, ShoppingCart, MessageSquare,
@@ -62,8 +63,8 @@ function formatTimestamp(ts) {
 // ── Column definitions ──────────────────────────────────────
 const REGISTRATION_COLUMNS = [
   { key: "email", label: "Email" },
-  { key: "full_name", label: "Full Name" },
-  { key: "supporter_group", label: "Supporter Group" },
+  { key: "name", label: "Full Name" },
+  { key: "team_supported", label: "Team Supported" },
   { key: "created_date", label: "Created Date" },
 ];
 
@@ -92,7 +93,7 @@ const FORUM_COLUMNS = [
   { key: "title", label: "Title" },
   { key: "created_date", label: "Created Date" },
   { key: "is_published", label: "Published" },
-  { key: "likes_count", label: "Likes" },
+  { key: "like_count", label: "Likes" },
 ];
 
 // ── localStorage keys ───────────────────────────────────────
@@ -140,7 +141,8 @@ const EXPORT_CONFIGS = [
 ];
 
 // ── Single export card ──────────────────────────────────────
-function ExportCard({ config, data, index }) {
+function ExportCard({ config, source, index }) {
+  const { rows: data, reason, limit } = dashboardExport(source, config.dataKey);
   const [downloading, setDownloading] = useState(false);
   const [lastExport, setLastExport] = useState(() => {
     try {
@@ -150,7 +152,7 @@ function ExportCard({ config, data, index }) {
     }
   });
 
-  const recordCount = Array.isArray(data) ? data.length : 0;
+  const recordCount = data.length;
   const Icon = config.icon;
 
   const handleExport = useCallback(() => {
@@ -158,7 +160,7 @@ function ExportCard({ config, data, index }) {
 
     setDownloading(true);
     const csv = convertToCSV(data, config.columns);
-    downloadCSV(csv, config.filename());
+    downloadCSV(csv, config.filename().replace(".csv", "-loaded.csv"));
 
     const ts = new Date().toISOString();
     try {
@@ -194,11 +196,11 @@ function ExportCard({ config, data, index }) {
             <h4 className="text-sm font-bold uppercase tracking-wide text-foreground">
               {config.title}
             </h4>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              <span className="font-display text-base tabular-nums text-foreground">
-                {recordCount.toLocaleString()}
-              </span>{" "}
-              records
+            <p className="mt-1 text-sm text-muted-foreground" role="status" id={"export-status-" + config.id}>
+              {reason || recordCount.toLocaleString() + " loaded records"}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Limited to the latest {limit.toLocaleString()} records
             </p>
           </div>
         </div>
@@ -228,6 +230,8 @@ function ExportCard({ config, data, index }) {
           type="button"
           onClick={handleExport}
           disabled={recordCount === 0 || downloading}
+          aria-label={"Export loaded " + config.title + " as CSV"}
+          aria-describedby={"export-status-" + config.id}
           whileHover={recordCount > 0 ? { scale: 1.02 } : {}}
           whileTap={recordCount > 0 ? { scale: 0.97 } : {}}
           className={`relative flex w-full items-center justify-center gap-2 border px-4 py-2.5 text-xs font-bold uppercase tracking-wider transition-all duration-300 rounded-none ${
@@ -263,7 +267,7 @@ function ExportCard({ config, data, index }) {
               </motion.span>
             )}
           </AnimatePresence>
-          {downloading ? "Exported" : "Export CSV"}
+          {downloading ? "Exported" : "Export loaded CSV"}
         </motion.button>
       </div>
     </motion.div>
@@ -271,8 +275,7 @@ function ExportCard({ config, data, index }) {
 }
 
 // ── Main component ──────────────────────────────────────────
-export default function DataExporter({ registrations = [], orders = [], forumPosts = [] }) {
-  const dataMap = { registrations, orders, forumPosts };
+export default function DataExporter({ sources }) {
 
   return (
     <motion.div
@@ -295,7 +298,7 @@ export default function DataExporter({ registrations = [], orders = [], forumPos
               Data Export Centre
             </h3>
             <p className="mt-0.5 text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground">
-              Download platform data as CSV
+              CSV files include only the records loaded on this dashboard
             </p>
           </div>
           <Download className="ml-auto h-5 w-5 text-muted-foreground/40" />
@@ -307,7 +310,7 @@ export default function DataExporter({ registrations = [], orders = [], forumPos
             <ExportCard
               key={config.id}
               config={config}
-              data={dataMap[config.dataKey]}
+              source={sources[config.dataKey]}
               index={i}
             />
           ))}

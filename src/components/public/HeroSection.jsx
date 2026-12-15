@@ -1,208 +1,145 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { Sparkles, UserPlus, Calendar, ShoppingBag, MessageSquare } from "lucide-react";
+import { ArrowUpRight, CalendarDays, MessageSquare, Plane, ShoppingBag } from "lucide-react";
 import { Link } from "react-router-dom";
-import CursorSpotlight from "./CursorSpotlight";
 import { hideBrokenImage } from "@/lib/img-fallback";
 import { scrollToAnchor } from "@/lib/scroll-to-anchor";
 import { sizedImage, LOGO_WIDTH } from "@/lib/storage-image";
+import { VegasSign, StripHorizon } from "./VegasSign";
+import { lightImpact } from "@/lib/native/haptics";
+import "./vegas-home.css";
 
 const logoUrl = "/icons/icon-192.png";
 
-// Text reveal animations variants
-const titleContainerVariants = {
-  hidden: { opacity: 0 },
-  show: {
-    opacity: 1,
-    transition: {
-      staggerChildren: 0.12,
-      delayChildren: 0.45,
-    }
-  }
-};
+function goToSection(event) {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  lightImpact();
+  const hash = event.currentTarget.hash;
+  scrollToAnchor(hash, hash === "#travel-registration" ? { prescroll: "#travel" } : undefined);
+}
 
-const wordVariants = {
-  hidden: { y: "40%", opacity: 0 },
-  show: { 
-    y: 0, 
-    opacity: 1, 
-    transition: { 
-      type: "spring", 
-      stiffness: 140, 
-      damping: 18 
-    } 
-  }
-};
+function useStadiumLights() {
+  const scene = useRef(null);
+  useEffect(() => {
+    const node = scene.current;
+    const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const fine = window.matchMedia("(hover: hover) and (pointer: fine)");
+    let visible = true;
+    let paused = false;
+    try { paused = localStorage.getItem("rlt_bg_video_paused") === "1"; } catch { /* optional */ }
+    let frame = 0;
+    const position = () => {
+      frame = 0;
+      const distance = Math.max(-node.getBoundingClientRect().top, 0);
+      node.style.setProperty("--drift", Math.min(58, distance * .14) + "px");
+    };
+    const scroll = () => {
+      if (visible && !paused && !motionPreference.matches && !frame) frame = requestAnimationFrame(position);
+    };
+    const point = event => {
+      if (!fine.matches || !visible || paused || motionPreference.matches) return;
+      const bounds = node.getBoundingClientRect();
+      node.style.setProperty("--turn", ((event.clientX - bounds.left) / bounds.width - .5) * 16 + "deg");
+      node.style.setProperty("--pitch", (.5 - (event.clientY - bounds.top) / bounds.height) * 10 + "deg");
+    };
+    const reset = () => {
+      node.style.removeProperty("--turn");
+      node.style.removeProperty("--pitch");
+    };
+    const sync = () => {
+      const still = motionPreference.matches || paused || !visible;
+      node.classList.toggle("lights-still", still);
+      if (still) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+        reset();
+        node.style.removeProperty("--drift");
+      } else scroll();
+    };
+    const toggle = e => { paused = e.detail; sync(); };
+    const observer = "IntersectionObserver" in window
+      ? new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; sync(); }) : null;
+    observer?.observe(node);
+    motionPreference.addEventListener("change", sync);
+    sync();
+    window.addEventListener("scroll", scroll, { passive: true });
+    window.addEventListener("rlt-background-paused", toggle);
+    node.addEventListener("pointermove", point, { passive: true });
+    node.addEventListener("pointerleave", reset);
+    return () => {
+      observer?.disconnect();
+      motionPreference.removeEventListener("change", sync);
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", scroll);
+      window.removeEventListener("rlt-background-paused", toggle);
+      node.removeEventListener("pointermove", point);
+      node.removeEventListener("pointerleave", reset);
+    };
+  }, []);
+  return scene;
+}
+
 export default function HeroSection({ settings = {}, settingsLoading = false }) {
-  const title = settings.hero_title || "The annual\nVegas takeover";
+  const title = settings.hero_title?.trim() || "The annual\nVegas takeover";
+  const lines = title.split("\n").map(line => line.trim()).filter(Boolean);
   const logo = sizedImage(settings.site_logo_url, LOGO_WIDTH) || (!settingsLoading ? logoUrl : "");
-  // Hold the logo back until it has fully arrived. The entry animation runs on
-  // mount regardless of the download, so on a slow connection the element was
-  // fully opaque over a half-painted image — a logo sliced in two.
   const [logoLoaded, setLogoLoaded] = useState(false);
-
-  const handleTravelInterestClick = (event) => {
-    event.preventDefault();
-    // Target lives inside the lazy TravelSection — prescroll to its wrapper.
-    scrollToAnchor("#travel-registration", { prescroll: "#travel" });
-  };
-
-  // Split title lines and words for staggered reveals
-  const titleLines = title.split("\n");
+  const scene = useStadiumLights();
+  const interestLabel = settings.hero_button_label?.trim();
 
   return (
-    <section id="home" className="relative min-h-dvh overflow-hidden flex items-center justify-center bg-transparent">
-      {/* Background Gradients and scan overlays */}
-      <div className="absolute inset-0 z-0">
-        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#030512]/40 to-[#030512] z-10" />
-        {/* Subtle radial gradient overlay for mobile depth */}
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(249,115,22,0.04)_0%,transparent_70%)] z-[5]" />
-        {/* Obsidian background grid */}
-        <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(255,255,255,0.02)_1px,transparent_1px)] bg-[size:80px_80px] opacity-25 z-0 cmd-grid-bg" />
-      </div>
-
-      {/* Desktop cursor-trailing ambient spotlight */}
-      <CursorSpotlight />
-
-      {/* Floating Ambient Glowing Orbs */}
-      <motion.div
-        animate={{ 
-          y: [0, -30, 0], 
-          x: [0, 20, 0], 
-          scale: [1, 1.15, 1] 
-        }}
-        transition={{ duration: 10, repeat: Infinity, ease: "easeInOut" }}
-        className="absolute top-1/4 left-10 w-48 h-48 rounded-full bg-primary/5 blur-3xl z-0 pointer-events-none hidden md:block"
-      />
-      <motion.div
-        animate={{ 
-          y: [0, 25, 0], 
-          x: [0, -25, 0],
-          scale: [1, 1.1, 1] 
-        }}
-        transition={{ duration: 12, repeat: Infinity, ease: "easeInOut" }}
-        className="absolute bottom-1/4 right-10 w-72 h-72 rounded-full bg-accent/5 blur-3xl z-0 pointer-events-none hidden md:block"
-      />
-
-      {/* Mobile-only subtle floating orb */}
-      <div className="absolute bottom-1/4 right-6 w-[60px] h-[60px] rounded-full bg-gradient-to-br from-primary/10 to-accent/10 blur-xl animate-float z-0 pointer-events-none md:hidden" />
-
-      <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col items-center justify-center px-5 pb-16 pt-[calc(7rem+env(safe-area-inset-top,0px))] text-center md:px-8 md:pb-24">
-        
-        {/* Site Logo with smooth spring entry */}
-        {logo ? (
-          <motion.img
-            src={logo}
-            alt="Rugby League Takeover Las Vegas"
-            fetchPriority="high"
-            decoding="async"
-            onError={hideBrokenImage}
-            onLoad={() => setLogoLoaded(true)}
-            initial={{ opacity: 0, y: -80, scale: 0.8 }}
-            animate={{ opacity: logoLoaded ? 1 : 0, y: 0, scale: 1 }}
-            transition={{ duration: 1, ease: [0.16, 1, 0.3, 1] }}
-            className="mb-8 w-52 drop-shadow-[0_15px_30px_rgba(249,115,22,0.25)] sm:w-64 md:w-80 select-none pointer-events-none"
-          />
-        ) : (
-          <div className="mb-8 h-52 w-52 sm:h-64 sm:w-64 md:h-80 md:w-80" aria-hidden="true" />
-        )}
-
-        {/* Title & Subtext block */}
-        <div className="space-y-4 max-w-4xl">
-          {settings.hero_eyebrow_visible !== false && (
-            <motion.p 
-              initial={{ opacity: 0, letterSpacing: "0.2em" }}
-              animate={{ opacity: 1, letterSpacing: "0.35em" }}
-              transition={{ delay: 0.3, duration: 0.8 }}
-              className="text-[10px] font-bold uppercase tracking-[0.32em] text-primary sm:text-xs md:text-sm md:tracking-[0.42em] flex items-center justify-center gap-1.5"
-            >
-              <Sparkles className="h-3.5 w-3.5 animate-pulse text-accent" />
-              <span>{settings.hero_eyebrow || "Las Vegas • Rugby League • Supporter Takeover"}</span>
-            </motion.p>
+    <section ref={scene} id="home" aria-labelledby="takeover-title" className="vegas-hero min-h-dvh">
+      <div className="vegas-beams" aria-hidden="true" />
+      <StripHorizon />
+      <div className="vegas-billboard">
+        <div className="vegas-crest">
+          <VegasSign />
+          {logo && (
+            <motion.img
+              key={logo}
+              src={logo}
+              alt="Rugby League Takeover Las Vegas"
+              fetchPriority="high"
+              decoding="async"
+              onError={(event) => {
+                if (event.currentTarget.getAttribute("src") !== logoUrl) event.currentTarget.src = logoUrl;
+                else hideBrokenImage(event);
+              }}
+              onLoad={() => setLogoLoaded(true)}
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: logoLoaded ? 1 : 0, scale: 1 }}
+              transition={{ duration: 0.45, ease: "easeOut" }}
+            />
           )}
-
-          {/* Staggered Heading Revealer */}
-          <motion.h1 
-            variants={titleContainerVariants}
-            initial="hidden"
-            animate="show"
-            className="font-display text-5xl uppercase leading-[0.9] tracking-tight text-foreground sm:text-6xl md:text-8xl lg:text-9xl overflow-hidden py-1"
-          >
-            {titleLines.map((line, lIdx) => (
-              <React.Fragment key={lIdx}>
-                {lIdx > 0 && <br />}
-                <span className="inline-block overflow-hidden py-1">
-                  {line.split(" ").map((word, wIdx) => (
-                    <motion.span 
-                      key={wIdx} 
-                      variants={wordVariants}
-                      className="inline-block mr-[0.2em] last:mr-0 text-foreground hover:text-primary transition-colors duration-300"
-                    >
-                      {word}
-                    </motion.span>
-                  ))}
-                </span>
-              </React.Fragment>
-            ))}
-          </motion.h1>
-
-          {/* Descriptive text */}
-          <motion.p 
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.8, duration: 0.8 }}
-            className="mx-auto mt-7 max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg md:text-xl"
-          >
-            {settings.hero_description || "Join the world’s most passionate and loyal Rugby League supporter groups for an unforgettable global footy invasion of Las Vegas."}
-          </motion.p>
         </div>
-
-        {/* PublicHeroActions Button Grid */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 1, duration: 0.6 }}
-          className="mt-12 w-full max-w-2xl grid grid-cols-1 sm:grid-cols-2 gap-4 px-4"
-        >
-          <a
-            href="#events"
-            onClick={(e) => {
-              // Route through the shared helper like the travel-interest CTA below — a
-              // bare hash navigation smooth-scrolls through lazy sections that
-              // hydrate and grow mid-flight, landing the user on Travel
-              // Packages instead of Events (the shipped wrong-section bug).
-              e.preventDefault();
-              scrollToAnchor("#events");
-            }}
-            className="group flex items-center justify-center gap-2.5 border border-border bg-secondary/35 px-6 py-4 text-xs font-bold uppercase tracking-[0.2em] text-slate-300 hover:text-foreground hover:border-primary hover:bg-secondary/50 transition-all duration-300 lg:hover:-translate-y-0.5 cursor-pointer text-center"
-          >
-            <Calendar className="h-4 w-4" />
-            <span>View Events</span>
-          </a>
-          <Link
-            to="/store"
-            className="group flex items-center justify-center gap-2.5 border border-border bg-secondary/35 px-6 py-4 text-xs font-bold uppercase tracking-[0.2em] text-slate-300 hover:text-foreground hover:border-primary hover:bg-secondary/50 transition-all duration-300 lg:hover:-translate-y-0.5 text-center"
-          >
-            <ShoppingBag className="h-4 w-4" />
-            <span>Shop Supporter Merch</span>
-          </Link>
-          <a
-            href="#travel-registration"
-            onClick={handleTravelInterestClick}
-            className="group flex items-center justify-center gap-2.5 border border-primary bg-primary px-6 py-4 text-xs font-bold uppercase tracking-[0.2em] text-white shadow-[0_8px_30px_rgba(249,115,22,0.35)] hover:bg-primary/90 hover:shadow-[0_10px_36px_rgba(249,115,22,0.5)] transition-all duration-300 lg:hover:-translate-y-0.5 cursor-pointer text-center"
-          >
-            <UserPlus className="h-4 w-4" />
-            <span>Register Event &amp; Travel Interest</span>
-          </a>
-          <Link
-            to="/forum"
-            className="group flex items-center justify-center gap-2.5 border border-border bg-secondary/35 px-6 py-4 text-xs font-bold uppercase tracking-[0.2em] text-slate-300 hover:text-foreground hover:border-primary hover:bg-secondary/50 transition-all duration-300 lg:hover:-translate-y-0.5 text-center"
-          >
-            <MessageSquare className="h-4 w-4" />
-            <span>Join Fan Forum</span>
-          </Link>
-        </motion.div>
-
+        <div className="vegas-headline">
+          {settings.hero_eyebrow_visible !== false && (
+            <p className="vegas-eyebrow">{settings.hero_eyebrow || "Rugby League • Las Vegas"}</p>
+          )}
+          <h1 id="takeover-title" className="font-display">
+            {lines.map((line, i) => (
+              <span key={i} data-copy={line} style={{ "--line-scale": Math.min(i === lines.length - 1 ? 0.2 : 0.111, 1.85 / Math.max(1, line.length)) }}>
+                {line}{" "}
+              </span>
+            ))}
+          </h1>
+          <p className="vegas-intro">
+            {settings.hero_description || "Meet other rugby league fans, find supporter events and plan your week in Las Vegas."}
+          </p>
+          <div className="vegas-actions">
+            <a href="#events" onClick={goToSection}>
+              <CalendarDays /> View events <ArrowUpRight className="vegas-arrow" />
+            </a>
+            <a href="#travel-registration" onClick={goToSection}>
+              <Plane /> {interestLabel && interestLabel !== "Enter the site" ? interestLabel : "Travel & event interest"}
+            </a>
+          </div>
+          <div className="vegas-shortcuts">
+            <Link to="/store" onClick={lightImpact}><ShoppingBag /> Shop merch</Link>
+            <Link to="/forum" onClick={lightImpact}><MessageSquare /> Fan forum</Link>
+          </div>
+        </div>
       </div>
     </section>
   );

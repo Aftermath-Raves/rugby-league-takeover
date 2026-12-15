@@ -12,8 +12,7 @@ const TrendingCard = memo(function TrendingCard({ thread, rank, onClick }) {
   const MetaIcon = meta.icon;
 
   return (
-    <motion.div
-      whileHover={{ y: -2, scale: 1.01 }}
+    <motion.button type="button"
       onClick={onClick}
       className="group relative overflow-hidden border border-border/30 bg-card/30 hover:border-primary/25 transition-all duration-300 cursor-pointer"
     >
@@ -34,7 +33,7 @@ const TrendingCard = memo(function TrendingCard({ thread, rank, onClick }) {
         <p className="text-xs font-bold text-foreground leading-tight group-hover:text-primary transition-colors line-clamp-2">
           {thread.title}
         </p>
-        <div className="flex items-center gap-3 mt-2 text-[9px] text-muted-foreground/50">
+        <div className="flex items-center gap-3 mt-2 text-[9px] text-muted-foreground">
           <span className="flex items-center gap-1">
             <Heart className="h-2.5 w-2.5" /> {engagement.likes}
           </span>
@@ -49,7 +48,7 @@ const TrendingCard = memo(function TrendingCard({ thread, rank, onClick }) {
 
       {/* Hover glow */}
       <div className="absolute inset-0 bg-gradient-to-r from-primary/0 via-primary/3 to-primary/0 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none" />
-    </motion.div>
+    </motion.button>
   );
 });
 

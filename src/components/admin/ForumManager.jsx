@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useCallback } from "react";
+import { useAdminFilter } from "./useAdminIntent";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { AnimatePresence, motion } from "framer-motion";
@@ -461,7 +462,7 @@ function BulkActionBar({ selectedCount, onApproveAll, onDeleteAll, onCancel, loa
 export default function ForumManager({ posts }) {
   const { user: me } = useAuth();
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState("all");
+  const [activeTab, setActiveTab] = useAdminFilter(TABS);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [bulkLoading, setBulkLoading] = useState(false);
@@ -636,7 +637,7 @@ export default function ForumManager({ posts }) {
             </div>
             <div>
               <h2 className="font-display text-2xl uppercase tracking-wide">Forum Moderation</h2>
-              <div className="flex items-center gap-3 mt-0.5">
+              <div className="flex flex-wrap items-center gap-3 mt-0.5">
                 <span className="text-[9px] font-mono text-muted-foreground/40">{posts.length} total</span>
                 <span className="text-[9px] font-mono text-emerald-400/60">{publishedCount} live</span>
                 {pendingCount > 0 && (
@@ -669,12 +670,13 @@ export default function ForumManager({ posts }) {
         </div>
 
         {/* Tab bar */}
-        <div className="flex items-center gap-1 mb-5 overflow-x-auto">
+        <div className="flex flex-wrap items-center gap-1 mb-5">
           {TABS.map((tab) => (
             <button
               key={tab.key}
               type="button"
-              onClick={() => setActiveTab(tab.key)}
+              aria-pressed={activeTab === tab.key}
+              onClick={() => { setActiveTab(tab.key); setSelectedIds(new Set()); }}
               className={`touch-target flex items-center gap-2 border px-3 py-2 text-[10px] font-bold uppercase tracking-wider transition-all whitespace-nowrap ${
                 activeTab === tab.key
                   ? tab.key === "deleted"

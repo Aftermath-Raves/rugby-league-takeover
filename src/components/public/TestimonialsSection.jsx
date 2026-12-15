@@ -1,6 +1,10 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { useReducedMotion } from "framer-motion";
+import { selectionChanged, lightImpact, errorImpact, successImpact } from "@/lib/native/haptics";
+import useEmblaCarousel from "embla-carousel-react";
+import "./vegas-week.css";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Quote, Star, PenLine, Send, CheckCircle2 } from "lucide-react";
+import { Quote, Star, PenLine, Send, CheckCircle2, ArrowLeft, ArrowRight } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { appParams } from "@/lib/app-params";
 import { Button } from "@/components/ui/button";
@@ -21,95 +25,87 @@ function Stars({ rating }) {
   const r = Math.max(0, Math.min(5, Math.round(Number(rating) || 0)));
   if (!r) return null;
   return (
-    <div className="flex gap-0.5" aria-label={`${r} out of 5`}>
+    <div className="flex gap-0.5" role="img" aria-label={`${r} out of 5`}>
       {Array.from({ length: 5 }).map((_, i) => (
-        <Star key={i} className={`h-3.5 w-3.5 ${i < r ? "fill-primary text-primary" : "text-muted-foreground/30"}`} />
+        <Star key={i} className={`h-3.5 w-3.5 ${i < r ? "fill-accent text-accent" : "text-muted-foreground/30"}`} />
       ))}
     </div>
   );
 }
 
-/* ── Testimonial Card ─────────────────────────────────────────── */
 function TestimonialCard({ t }) {
+  const [failed, setFailed] = useState("");
   return (
-    <figure
-      className="group relative flex h-full min-w-[320px] max-w-[380px] flex-col
-                 border border-border cmd-glass rounded-none p-6
-                 transition-all duration-300
-                 hover:border-transparent"
-    >
-      {/* Gradient border on hover — rendered as an inset pseudo-layer */}
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 rounded-none opacity-0
-                   transition-opacity duration-300 group-hover:opacity-100"
-        style={{
-          background:
-            "linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent)), hsl(var(--primary)))",
-          mask: "linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)",
-          WebkitMask:
-            "linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)",
-          maskComposite: "exclude",
-          WebkitMaskComposite: "xor",
-          padding: "1px",
-        }}
-      />
-
-      {/* Quote icon with glow */}
-      <div className="relative w-fit">
-        <Quote className="h-7 w-7 text-primary/60 transition-all duration-300 group-hover:text-primary" />
-        <span
-          aria-hidden="true"
-          className="absolute inset-0 blur-lg opacity-0 transition-opacity duration-300
-                     group-hover:opacity-40"
-          style={{ background: "hsl(var(--primary))" }}
-        />
+    <figure className="week-panel fan-story flex h-full flex-col p-5 sm:p-6">
+      <div className="flex items-center justify-between gap-3">
+        <Quote aria-hidden size={24} className="text-primary" />
+        <Stars rating={t.rating} />
       </div>
-
-      <blockquote className="mt-4 flex-1 text-sm leading-7 text-foreground/90">
-        {t.quote}
-      </blockquote>
-
-      {t.rating ? (
-        <div className="mt-4">
-          <Stars rating={t.rating} />
-        </div>
-      ) : null}
-
-      <figcaption className="mt-5 flex items-center gap-3 border-t border-border pt-4">
-        {t.avatar_url ? (
-          <img
-            src={t.avatar_url}
-            alt={t.author_name}
-            className="h-10 w-10 shrink-0 rounded-full object-cover"
-          />
+      <blockquote className="mt-4 flex-1 whitespace-pre-line text-base leading-7">{t.quote}</blockquote>
+      <figcaption className="week-perforation mt-5 flex items-center gap-3 pt-4">
+        {t.avatar_url && failed !== t.avatar_url ? (
+          <img src={t.avatar_url} loading="lazy" onError={() => setFailed(t.avatar_url)} alt="" className="h-11 w-11 shrink-0 rounded-xl object-cover" />
         ) : (
-          <span
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full
-                       font-display text-sm text-white"
-            style={{
-              background: "linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent)))",
-            }}
-          >
+          <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 font-display text-lg text-primary">
             {initials(t.author_name)}
           </span>
         )}
         <div className="min-w-0">
-          <p className="truncate font-display text-sm uppercase text-foreground">
-            {t.author_name}
-          </p>
-          {t.author_role && (
-            <p className="truncate text-xs text-muted-foreground">
-              {t.author_role}
-            </p>
-          )}
+          <p className="font-semibold">{t.author_name}</p>
+          {t.author_role && <p className="mt-0.5 text-sm text-muted-foreground">{t.author_role}</p>}
         </div>
       </figcaption>
     </figure>
   );
 }
 
-/* ── Main Section ─────────────────────────────────────────────── */
+function FanStories({ stories }) {
+  const reducedMotion = useReducedMotion();
+  const [viewport, carousel] = useEmblaCarousel({ align: "start", containScroll: "trimSnaps", duration: reducedMotion ? 0 : 24 });
+  const [page, setPage] = useState({ index: 0, count: 1 });
+  useEffect(() => {
+    if (!carousel) return;
+    const update = () => setPage({ index: carousel.selectedScrollSnap(), count: carousel.scrollSnapList().length });
+    update();
+    const select = () => { selectionChanged(); update(); };
+    carousel.on("select", select).on("reInit", update);
+    return () => { carousel.off("select", select).off("reInit", update); };
+  }, [carousel]);
+
+  const width = stories.length === 1 ? "basis-full" : stories.length === 2
+    ? "basis-full sm:basis-1/2" : "basis-full sm:basis-1/2 lg:basis-1/3";
+
+  return (
+    <div role="region" aria-label="Supporter stories" aria-roledescription="carousel">
+      {page.count > 1 && (
+        <div className="mb-4 flex items-center justify-end gap-2">
+          <div className="fan-track" aria-hidden="true">
+            <div style={{ width: 100 / page.count + "%", transform: "translateX(" + page.index * 100 + "%)" }} />
+          </div>
+          <span aria-live="polite" className="mr-2 text-sm tabular-nums text-muted-foreground">
+            <span className="sr-only">Page </span>{page.index + 1} / {page.count}
+          </span>
+          <button type="button" className="week-link disabled:opacity-40" aria-label="Previous stories" disabled={page.index === 0} onClick={() => carousel?.scrollPrev()}>
+            <ArrowLeft size={17} />
+          </button>
+          <button type="button" className="week-link disabled:opacity-40" aria-label="Next stories" disabled={page.index + 1 === page.count} onClick={() => carousel?.scrollNext()}>
+            <ArrowRight size={17} />
+          </button>
+        </div>
+      )}
+      <div className="overflow-hidden" ref={viewport}>
+        <div className="-ml-4 flex touch-pan-y">
+          {stories.map((story, index) => (
+            <div key={story.id || index} className={"min-w-0 shrink-0 pl-4 " + width}>
+              <TestimonialCard t={story} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function TestimonialsSection({ settings = {} }) {
   const { data: testimonials = [] } = useQuery({
     queryKey: ["testimonials"],
@@ -126,8 +122,8 @@ export default function TestimonialsSection({ settings = {} }) {
 
   const submitMutation = useMutation({
     mutationFn: (data) => base44.functions.invoke("submitTestimonial", data),
-    onSuccess: () => { setSubmitted(true); setDraft(emptyDraft); },
-    onError: (err) => toast({ title: "Couldn't submit", description: err?.message || "Please try again.", variant: "destructive" }),
+    onSuccess: () => { successImpact(); setSubmitted(true); setDraft(emptyDraft); },
+    onError: (err) => { errorImpact(); toast({ title: "Couldn't submit", description: err?.message || "Please try again.", variant: "destructive" }); },
   });
 
   const submit = (e) => {
@@ -138,97 +134,60 @@ export default function TestimonialsSection({ settings = {} }) {
 
   const display = testimonials.filter((t) => t.is_published !== false && t.quote);
 
-  /* The marquee translates -50%, so it needs the list duplicated to loop
-     seamlessly — but with only one or two real testimonials that means showing
-     the SAME quote twice with a large empty gap scrolling past. Below three,
-     render a static centred row instead; the marquee only earns its place once
-     there is genuinely enough content to scroll. */
-  const useMarquee = display.length >= 3;
-  const loopCards = useMarquee ? [...display, ...display] : display;
-
   return (
-    <section id="testimonials" className="border-t border-border bg-background/80 px-5 py-24 md:px-8 md:py-32">
-      <div className="mx-auto max-w-6xl">
+    <section className="rlt-week fan-week">
+      <div className="mx-auto max-w-7xl">
         <SectionHeader eyebrow={settings.testimonials_eyebrow || "Testimonials"} title={settings.testimonials_title || "What the fans say"}>
-          {settings.testimonials_description || "Real words from the supporters who've made the trip."}
+          {settings.testimonials_description || (display.length ? "Stories from the supporters who made the trip." : "Been to Vegas with us? Tell other supporters what you loved.")}
         </SectionHeader>
+        {display.length > 0 && <FanStories stories={display} />}
 
-        {/* One or two real testimonials: a centred static row. No duplicate
-            card, no scrolling void. */}
-        {display.length > 0 && !useMarquee && (
-          <div className="mt-10 flex flex-wrap justify-center gap-5">
-            {display.map((t) => (
-              <TestimonialCard key={t.id} t={t} />
-            ))}
-          </div>
-        )}
-
-        {/* ── Infinite Marquee Carousel (3+ testimonials only) ──────── */}
-        {useMarquee && (
-        <div className="group/carousel relative mt-10 overflow-hidden">
-          {/* Left gradient fade */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 left-0 z-10 w-16 md:w-24"
-            style={{
-              background:
-                "linear-gradient(to right, hsl(var(--background) / 1), hsl(var(--background) / 0))",
-            }}
-          />
-          {/* Right gradient fade */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 right-0 z-10 w-16 md:w-24"
-            style={{
-              background:
-                "linear-gradient(to left, hsl(var(--background) / 1), hsl(var(--background) / 0))",
-            }}
-          />
-
-          {/* Scrolling track — pauses on hover */}
-          <div
-            className="animate-marquee gap-5 py-1 group-hover/carousel:[animation-play-state:paused]"
-          >
-            {loopCards.map((t, index) => (
-              <div key={`${t.id || index}-${index}`} className="shrink-0">
-                <TestimonialCard t={t} />
-              </div>
-            ))}
-          </div>
-        </div>
-        )}
-
-        {/* Visitor submission — created unpublished, then moderated in the admin panel */}
-        <div className="mt-10 flex flex-col items-center">
+        <div className="mt-6">
           {submitted ? (
-            <div className="flex items-center gap-3 border border-emerald-500/40 bg-emerald-500/10 px-6 py-4 text-sm text-emerald-300">
+            <div role="status" className="flex items-center gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-5 py-4 text-sm text-emerald-300">
               <CheckCircle2 className="h-5 w-5 shrink-0" />
-              <span>Thanks! Your testimonial has been sent for review and will appear once approved.</span>
+              <span>Thanks for sharing. Your story will appear here once approved.</span>
             </div>
           ) : !formOpen ? (
-            <Button onClick={() => setFormOpen(true)} variant="outline" className="rounded-none border-primary text-primary hover:bg-primary hover:text-primary-foreground">
-              <PenLine className="mr-2 h-4 w-4" /> Share your experience
-            </Button>
+            <button type="button" onClick={() => { lightImpact(); setFormOpen(true); }} className="week-link gold">
+              <PenLine size={17} /> Share your experience
+            </button>
           ) : (
-            <form onSubmit={submit} className="w-full max-w-2xl border border-border bg-card p-6">
-              <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-muted-foreground"><PenLine className="h-4 w-4" /> Leave a testimonial</p>
-              <div className="mt-4 grid gap-3 md:grid-cols-2">
-                <Input required placeholder="Your name" value={draft.author_name} onChange={(e) => setDraft({ ...draft, author_name: e.target.value })} className="rounded-none" />
-                <Input placeholder="Team / location (optional)" value={draft.author_role} onChange={(e) => setDraft({ ...draft, author_role: e.target.value })} className="rounded-none" />
+            <form onSubmit={submit} className="journey-fields week-panel mx-auto grid max-w-2xl gap-5 p-5 sm:p-7">
+              <div>
+                <h3 className="font-display text-2xl uppercase">Share your experience</h3>
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">Your name, team or location and feedback will be public after review.</p>
               </div>
-              <Textarea required placeholder="Tell us about your experience…" value={draft.quote} onChange={(e) => setDraft({ ...draft, quote: e.target.value })} className="mt-3 min-h-28 rounded-none" />
-              <div className="mt-3 flex items-center gap-2">
-                <span className="text-xs uppercase tracking-wider text-muted-foreground">Rating</span>
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <button type="button" key={n} onClick={() => setDraft({ ...draft, rating: n })} aria-label={`${n} stars`} className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2">
-                    <Star className={`h-5 w-5 transition-colors ${n <= draft.rating ? "fill-primary text-primary" : "text-muted-foreground/40 hover:text-primary/60"}`} />
-                  </button>
-                ))}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="story-name">Your name</label>
+                  <Input autoFocus id="story-name" autoComplete="name" required maxLength={80} value={draft.author_name} onChange={(e) => setDraft({ ...draft, author_name: e.target.value })} />
+                </div>
+                <div>
+                  <label htmlFor="story-team">Team or location (optional)</label>
+                  <Input id="story-team" maxLength={120} value={draft.author_role} onChange={(e) => setDraft({ ...draft, author_role: e.target.value })} />
+                </div>
               </div>
-              <div className="mt-4 flex justify-end gap-2">
-                <Button type="button" variant="ghost" className="rounded-none" onClick={() => setFormOpen(false)}>Cancel</Button>
-                <Button type="submit" disabled={!appParams.hasBase44Config || !draft.author_name.trim() || !draft.quote.trim() || submitMutation.isPending} className="rounded-none bg-primary hover:bg-primary/90">
-                  <Send className="mr-2 h-4 w-4" /> {submitMutation.isPending ? "Sending…" : "Submit for review"}
+              <div>
+                <label htmlFor="story-review">Your story</label>
+                <Textarea id="story-review" required maxLength={1000} placeholder="What would you tell someone making their first trip?" value={draft.quote} onChange={(e) => setDraft({ ...draft, quote: e.target.value })} className="min-h-28" />
+                <p className="mt-1 text-right text-xs text-muted-foreground">{draft.quote.length} / 1000</p>
+              </div>
+              <fieldset className="min-w-0">
+                <legend>Rating · {draft.rating} out of 5</legend>
+                <div className="flex">
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <button type="button" key={n} onClick={() => { if (draft.rating !== n) selectionChanged(); setDraft({ ...draft, rating: n }); }} aria-pressed={draft.rating === n} aria-label={n === 1 ? "1 star" : n + " stars"} className="flex min-h-11 w-11 items-center justify-center">
+                      <Star size={24} className={n <= draft.rating ? "fill-accent text-accent" : "text-muted-foreground hover:text-accent"} />
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              {!appParams.hasBase44Config && <p role="alert" className="text-sm text-accent">Submissions are temporarily unavailable. Please try again later.</p>}
+              <div className="week-perforation flex flex-wrap justify-end gap-2 pt-4">
+                <Button type="button" variant="ghost" disabled={submitMutation.isPending} onClick={() => setFormOpen(false)}>Cancel</Button>
+                <Button type="submit" disabled={!appParams.hasBase44Config || !draft.author_name.trim() || !draft.quote.trim() || submitMutation.isPending}>
+                  <Send size={16} /> {submitMutation.isPending ? "Sending…" : "Submit for review"}
                 </Button>
               </div>
             </form>

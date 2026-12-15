@@ -27,6 +27,7 @@ export default function CollectionRedeem() {
       setResult({ ok: true, ...(response?.data || {}) });
       setCode("");
       queryClient.invalidateQueries({ queryKey: ["storeOrders"] });
+      queryClient.invalidateQueries({ queryKey: ["orders"] });
     } catch (error) {
       errorImpact();
       const payload = error?.response?.data || error?.data || {};
@@ -44,18 +45,17 @@ export default function CollectionRedeem() {
   const order = result?.order;
 
   return (
-    <div className="border border-border/60 bg-card/30 p-4 space-y-3">
+    <div className="rounded-xl border border-accent/25 bg-accent/5 p-4 space-y-3">
       <div>
         <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-foreground">
           <ScanLine className="h-4 w-4 text-primary" /> Collect an order
         </p>
-        <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">
-          Scan the customer&apos;s pass or type the code. Each pass can only be collected once —
-          a second attempt is refused, so a screenshotted pass won&apos;t get a second order out the door.
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+          Scan or enter the pass to mark this order as collected. Each pass works once.
         </p>
       </div>
 
-      <form onSubmit={submit} className="flex gap-2">
+      <form onSubmit={submit} className="flex flex-wrap gap-2">
         <Input
           value={code}
           onChange={(e) => setCode(e.target.value.toUpperCase())}
@@ -64,7 +64,7 @@ export default function CollectionRedeem() {
           autoCorrect="off"
           spellCheck={false}
           aria-label="Collection pass code"
-          className="h-11 flex-1 rounded-none border-border/40 font-mono tracking-[0.15em]"
+          className="h-11 min-w-0 flex-[1_0_min(100%,13rem)] border-border font-mono tracking-wide"
         />
         <Button
           type="submit"

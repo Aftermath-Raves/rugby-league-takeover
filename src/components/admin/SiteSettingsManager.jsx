@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Save, Timer, Film, Newspaper, Users, PanelBottom,
   Image as ImageIcon, Type, FileText,
-  Plane, ShoppingBag, Quote, Captions, ChevronLeft, LayoutGrid, Settings, Truck,
+  Plane, ShoppingBag, Quote, Captions, ChevronLeft, Truck,
 } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
@@ -17,13 +18,18 @@ import ImageField from "./ImageField";
 import AdminStickyActionBar from "./AdminStickyActionBar";
 import LabeledField from "./shared/LabeledField";
 import EmojiPicker from "./EmojiPicker";
+import { toast } from "@/components/ui/use-toast";
+import {
+  ABOUT_STAT_SLOTS, ABOUT_STAT_MAX_LABEL, ABOUT_STAT_MAX_VALUE,
+  aboutStatsForEditing, cleanStatValue, cleanStatLabel, describeSettingsSaveError,
+} from "@/lib/about-stats";
 
 const defaults = {
   site_logo_url: "/icons/icon-192.png",
   hero_eyebrow: "Las Vegas • Rugby League • Supporter Takeover",
   hero_title: "The annual\nVegas takeover",
   hero_description: "Join the world's most passionate and loyal Rugby League supporter groups for an unforgettable global footy invasion of Las Vegas.",
-  hero_button_label: "Enter the site",
+  hero_button_label: "Travel & event interest",
   ticker_items: "LAS VEGAS TAKEOVER 2027\nRUGBY LEAGUE GLOBAL INVASION\nVIP TRAVEL PACKAGES DROPPING SOON\nEXCLUSIVE FAN EVENTS & MEETUPS\nSTADIUM SWIM PARTIES",
   background_video_urls: [
     "https://ohytlrgfpcpvnqgdpqap.supabase.co/storage/v1/object/public/media/migrated/7753542d9_b39f245c-2207-4f31-bd97-2cb52f47dc3a.mov",
@@ -135,10 +141,75 @@ function VideoCountBadge({ count }) {
   );
 }
 
+/* ─── Stat Band editor ─────────────────────────────────────── */
+// The three numbers under the About text on the homepage. Inputs keep what the
+// admin is typing (so a field can be cleared and retyped), but every edit
+// writes the COMPLETE three-slot array back to the draft — never a sparse one —
+// with any blank/invalid slot falling back to its default.
+function StatBandEditor({ value, onChange }) {
+  const [rows, setRows] = useState(() =>
+    aboutStatsForEditing(value).map((r) => ({ value: String(r.value), label: r.label }))
+  );
+  const lastWritten = useRef(null);
+
+  // Re-sync when the stored value changes from outside (settings reloaded),
+  // but not in response to our own write.
+  useEffect(() => {
+    const incoming = JSON.stringify(value ?? null);
+    if (incoming === lastWritten.current) return;
+    setRows(aboutStatsForEditing(value).map((r) => ({ value: String(r.value), label: r.label })));
+  }, [value]);
+
+  const edit = (index, field, input) => {
+    const nextRows = rows.map((r, i) => (i === index ? { ...r, [field]: input } : r));
+    setRows(nextRows);
+    const complete = ABOUT_STAT_SLOTS.map((slot, i) => ({
+      value: cleanStatValue(nextRows[i].value) ?? slot.defaultValue,
+      label: cleanStatLabel(nextRows[i].label) ?? slot.defaultLabel,
+    }));
+    lastWritten.current = JSON.stringify(complete);
+    onChange(complete);
+  };
+
+  return (
+    <div className="space-y-2">
+      {ABOUT_STAT_SLOTS.map((slot, i) => {
+        const Icon = slot.icon;
+        const row = rows[i];
+        const badValue = row.value.trim() !== "" && cleanStatValue(row.value) === null;
+        return (
+          <div key={slot.key} className="grid grid-cols-[auto_8rem_1fr] items-center gap-2">
+            <Icon className="h-4 w-4 text-primary/70" aria-hidden="true" />
+            <Input
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={ABOUT_STAT_MAX_VALUE}
+              step={1}
+              aria-label={`Stat ${i + 1} number`}
+              placeholder={String(slot.defaultValue)}
+              value={row.value}
+              onChange={(e) => edit(i, "value", e.target.value)}
+              className={badValue ? "border-destructive" : undefined}
+            />
+            <Input
+              aria-label={`Stat ${i + 1} label`}
+              maxLength={ABOUT_STAT_MAX_LABEL}
+              placeholder={slot.defaultLabel}
+              value={row.label}
+              onChange={(e) => edit(i, "label", e.target.value)}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /* ─── Main Component ───────────────────────────────────────── */
 export default function SiteSettingsManager({ settings }) {
   const [draft, setDraft] = useState({ ...defaults, ...(settings || {}) });
-  const [activeCategory, setActiveCategory] = useState("overview");
+  const [params, setParams] = useSearchParams();
   const [saveFlash, setSaveFlash] = useState(false);
   const queryClient = useQueryClient();
 
@@ -168,6 +239,15 @@ export default function SiteSettingsManager({ settings }) {
           type: "success",
           text: `[SETTING-UPDATE] Configuration saved successfully. Site Name: "${draft.site_name || 'Takeover'}"`
         }
+      }));
+    },
+    // Without this a rejected write looked identical to a success: no flash,
+    // but no error either, and the draft still showed the "saved" values.
+    onError: (error) => {
+      const description = describeSettingsSaveError(error);
+      toast({ title: "Settings not saved", description, variant: "destructive" });
+      window.dispatchEvent(new CustomEvent("rlt_admin_log", {
+        detail: { type: "error", text: `[SETTING-UPDATE] Save failed: ${description}` }
       }));
     },
   });
@@ -231,12 +311,12 @@ export default function SiteSettingsManager({ settings }) {
       title: "Background Media",
       desc: "Manage homepage rotating video backgrounds, URLs, and direct file uploads.",
       icon: Film,
-      summary: `${(draft.background_video_urls || []).length} Video(s)`,
+      summary: `${(draft.background_video_urls || []).length} videos`,
     },
     {
       id: "sections",
       title: "News, Travel & Merch Copy",
-      desc: "Configure eyebrows, titles, and body texts for content feed modules.",
+      desc: "Change section headings, introductions and button labels.",
       icon: Newspaper,
       summary: `Title: "${draft.news_title || ""}"`,
     },
@@ -252,19 +332,23 @@ export default function SiteSettingsManager({ settings }) {
       title: "Shipping & Collection",
       desc: "Manual fulfilment details and the optional Las Vegas collection route.",
       icon: Truck,
-      summary: "$15 AU · Free from $150",
+      summary: draft.shipping_mode === "fixed" ? "Fixed rates" : "Calculated rates",
     },
     {
       id: "footer",
-      title: "Footer, Socials & Attribution",
-      desc: "Copyright lines, social profile links, attribution brand labels, and powered-by text.",
+      title: "Footer, socials & policies",
+      desc: "Links, credits, privacy, shipping, refunds and terms.",
       icon: PanelBottom,
       summary: `Socials + powered by: ${draft.footer_powered_by || "None"}`,
     },
   ];
 
-  const handleBackToOverview = () => {
-    setActiveCategory("overview");
+  const activeCategory = categories.find(c => c.id === params.get("section"))?.id || "overview";
+  const setActiveCategory = id => {
+    const next = new URLSearchParams(params);
+    if (id === "overview") next.delete("section");
+    else next.set("section", id);
+    setParams(next);
   };
 
   return (
@@ -280,66 +364,24 @@ export default function SiteSettingsManager({ settings }) {
             transition={{ duration: 0.25 }}
             className="grid grid-cols-1 gap-5"
           >
-            {/* Header section card */}
-            <div className="border border-border/60 bg-card/60 p-5 cmd-glass relative overflow-hidden">
-              <div className="absolute top-0 right-0 p-4 opacity-5 pointer-events-none">
-                <Settings className="h-28 w-28 text-primary" />
-              </div>
-              <div className="flex items-center gap-2 mb-2">
-                <Settings className="h-4 w-4 text-primary" />
-                <span className="text-[9px] font-bold uppercase tracking-[0.35em] text-primary font-mono">Control Centre</span>
-              </div>
-              <h2 className="font-display text-2xl md:text-3xl uppercase leading-none tracking-wide text-foreground">
-                Website Configuration Room
-              </h2>
-              <p className="mt-2 max-w-2xl text-xs text-slate-300 leading-relaxed">
-                Click on any of the configuration modules below to customize logos, backgrounds, countdown timers, and sections copy across the public site.
-              </p>
-            </div>
-
-            {/* Grid modules list */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {categories.map((c, i) => {
+            {isDirty && <p role="status" className="text-sm text-accent">You have unsaved changes. Open any section to save them.</p>}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {categories.map(c => {
                 const Icon = c.icon;
                 return (
-                  <motion.div
-                    key={c.id}
-                    initial={{ opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: i * 0.04 }}
+                  <button
+                    type="button" key={c.id}
                     onClick={() => setActiveCategory(c.id)}
-                    className="group border border-border bg-card/40 cmd-glass p-5 flex flex-col justify-between hover:border-primary/30 transition-all duration-300 cursor-pointer hover:shadow-[0_0_15px_rgba(249,115,22,0.05)] relative overflow-hidden"
+                    className="admin-setting cmd-glass flex items-start gap-3 border p-4 text-left"
                   >
-                    {/* Tiny scan overlay on hover */}
-                    <div className="absolute inset-0 pointer-events-none overflow-hidden opacity-0 group-hover:opacity-100 transition-opacity">
-                      <div className="absolute left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-primary/20 to-transparent cmd-scan-line" />
-                    </div>
-
-                    {/* Glass glare sweep overlay */}
-                    <div className="absolute inset-0 w-1/2 h-full bg-gradient-to-r from-transparent via-white/[0.04] to-transparent skew-x-[-25deg] -translate-x-[150%] transition-transform duration-1000 group-hover:translate-x-[250%] pointer-events-none" />
-
-                    <div>
-                      <div className="flex items-center justify-between mb-3">
-                        <div className="p-2 border border-border/60 bg-muted/20 text-slate-300 group-hover:text-primary group-hover:border-primary/20 transition-all">
-                          <Icon className="h-5 w-5 transition-transform duration-500 group-hover:scale-110 group-hover:rotate-6" />
-                        </div>
-                        <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-primary/60 bg-primary/5 px-2 py-0.5 border border-primary/10">
-                          {c.summary}
-                        </span>
-                      </div>
-                      <h3 className="font-display text-base uppercase tracking-wide text-foreground group-hover:text-primary transition-colors">
-                        {c.title}
-                      </h3>
-                      <p className="mt-1.5 text-xs text-slate-300 leading-normal line-clamp-3">
-                        {c.desc}
-                      </p>
-                    </div>
-
-                    <div className="mt-5 border-t border-border/30 pt-3 flex items-center justify-between">
-                      <span className="text-[8px] font-mono uppercase tracking-[0.2em] text-slate-400 group-hover:text-slate-200 transition-colors">Configure Module</span>
-                      <ChevronLeft className="h-3.5 w-3.5 rotate-180 text-muted-foreground/30 transition-all group-hover:translate-x-0.5 group-hover:text-primary" />
-                    </div>
-                  </motion.div>
+                    <Icon className="mt-1 h-5 w-5 shrink-0 text-accent" />
+                    <span className="min-w-0 flex-1">
+                      <strong className="block text-sm">{c.title}</strong>
+                      <span className="mt-1 block text-xs leading-5 text-muted-foreground">{c.desc}</span>
+                      <span className="mt-2 block truncate text-xs font-medium text-accent">{c.summary}</span>
+                    </span>
+                    <ChevronLeft className="mt-1 h-4 w-4 shrink-0 rotate-180 text-muted-foreground" />
+                  </button>
                 );
               })}
             </div>
@@ -354,33 +396,23 @@ export default function SiteSettingsManager({ settings }) {
             transition={{ duration: 0.25 }}
             className="flex flex-col gap-4"
           >
-            {/* Header path + Back link */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border border-border/50 bg-secondary/15 p-4 cmd-glass">
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={handleBackToOverview}
-                  className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-300 hover:text-foreground transition-colors border border-border/60 bg-muted/15 px-2.5 py-1"
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" /> Back to Dashboard
-                </button>
-                <span className="text-[10px] text-slate-500">/</span>
-                <span className="text-[10px] font-mono uppercase tracking-wider text-slate-300">Editor</span>
-                <span className="text-[10px] text-slate-500">/</span>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-primary font-mono">
-                  {categories.find((c) => c.id === activeCategory)?.title}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-1 text-[8px] font-mono text-slate-400">
-                <LayoutGrid className="h-3 w-3" /> Grid editor active
-              </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" onClick={() => setActiveCategory("overview")} className="admin-shortcut">
+                <ChevronLeft /> All settings
+              </button>
+              <select
+                className="min-h-11 min-w-0 flex-1 rounded-lg border bg-card px-3 text-sm md:hidden"
+                aria-label="Settings section" value={activeCategory}
+                onChange={event => setActiveCategory(event.target.value)}
+              >
+                {categories.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
+              </select>
+              {isDirty && <span className="text-xs font-medium text-accent">Unsaved changes</span>}
             </div>
-
-            {/* Split side navigation + Form container */}
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-[200px_1fr]">
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-[184px_minmax(0,1fr)]">
               {/* Desktop Side Navigation */}
               <aside className="hidden md:flex flex-col gap-1 border-r border-border/60 pr-4">
-                <span className="text-[8px] font-bold uppercase tracking-[0.2em] text-slate-300 mb-2 px-2.5">Modules</span>
+                <span className="text-[8px] font-bold uppercase tracking-[0.2em] text-slate-300 mb-2 px-2.5">Settings</span>
                 {categories.map((c) => {
                   const Icon = c.icon;
                   const isCurrent = c.id === activeCategory;
@@ -388,21 +420,22 @@ export default function SiteSettingsManager({ settings }) {
                     <button
                       key={c.id}
                       onClick={() => setActiveCategory(c.id)}
-                      className={`flex items-center gap-2 px-3 py-2.5 text-left text-xs font-bold uppercase tracking-wider transition-all duration-200 border-l-2 ${
+                      aria-pressed={isCurrent}
+                      className={`flex min-h-11 items-center gap-2 px-3 py-2.5 text-left text-xs font-semibold transition-colors border-l-2 ${
                         isCurrent
                           ? "bg-primary/10 text-foreground border-primary"
                           : "text-slate-300 border-transparent hover:text-foreground hover:bg-muted/10"
                       }`}
                     >
                       <Icon className={`h-3.5 w-3.5 ${isCurrent ? "text-primary" : "text-slate-400"}`} />
-                      <span className="truncate">{c.title}</span>
+                      <span>{c.title}</span>
                     </button>
                   );
                 })}
               </aside>
 
               {/* Form editing pane */}
-              <div className="border border-border/60 bg-card/35 p-5 md:p-6 cmd-glass min-h-[300px] flex flex-col justify-between">
+              <div className="border border-border/60 bg-card/35 p-3 md:p-5 cmd-glass min-h-[300px] flex flex-col justify-between">
                 <div>
                   {activeCategory === "hero" && (
                     <div className="space-y-4">
@@ -436,8 +469,8 @@ export default function SiteSettingsManager({ settings }) {
                           <Input placeholder="Las Vegas • Rugby League" value={draft.hero_eyebrow || ""} onChange={(e) => update("hero_eyebrow", e.target.value)} />
                         </LabeledField>
 
-                        <LabeledField label="Hero Button Label" help="Call-to-action button text.">
-                          <Input placeholder="Enter the site" value={draft.hero_button_label || ""} onChange={(e) => update("hero_button_label", e.target.value)} />
+                        <LabeledField label="Hero Button Label" help="This button opens the travel and event interest form.">
+                          <Input placeholder="Travel & event interest" value={draft.hero_button_label || ""} onChange={(e) => update("hero_button_label", e.target.value)} />
                         </LabeledField>
                       </div>
                       <LabeledField label="Hero Title" help="Use line breaks to split across multiple lines." fullWidth>
@@ -627,6 +660,18 @@ export default function SiteSettingsManager({ settings }) {
                       </div>
                       <LabeledField label="About Image" help="Upload an image or paste a URL." indicator={isCustom("about_image_url") ? "custom" : "default"} fullWidth>
                         <ImageField value={draft.about_image_url || ""} onChange={(url) => update("about_image_url", url)} />
+                      </LabeledField>
+
+                      {/* about_stats is deliberately NOT in `defaults`: the whole
+                          draft is sent on save, so seeding the key before
+                          migration 0042 has run would break every save. It only
+                          enters the draft once someone edits the band. */}
+                      <div className="flex items-center gap-2 px-3 py-2 border-l-2 border-primary/40 bg-primary/5 mt-4">
+                        <Users className="h-3 w-3 text-primary" />
+                        <span className="text-[9px] font-bold uppercase tracking-[0.25em] text-primary">Stat Band</span>
+                      </div>
+                      <LabeledField label="Stat Band" fullWidth help="The three numbers under the About text on the homepage. Whole numbers only; a blank or invalid entry shows its default.">
+                        <StatBandEditor value={draft.about_stats} onChange={(next) => update("about_stats", next)} />
                       </LabeledField>
 
                       <div className="flex items-center gap-2 px-3 py-2 border-l-2 border-accent/40 bg-accent/5 mt-4">
@@ -975,9 +1020,9 @@ export default function SiteSettingsManager({ settings }) {
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: 0.15 }}
-                  className="mt-8 border-t border-border/30 pt-4"
+                  className="admin-save-dock mt-8 border-t border-border/30 py-4"
                 >
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     {isDirty && (
                       <div className="flex items-center gap-2 rounded-sm border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 sm:order-first">
                         <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse" />

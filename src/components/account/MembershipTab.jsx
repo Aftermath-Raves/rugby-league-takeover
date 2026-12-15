@@ -1,4 +1,5 @@
 import React from "react";
+import { Link } from "react-router-dom";
 import { ShieldCheck, Ticket, MessageSquare, Calendar } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import MembershipCard from "@/components/membership/MembershipCard";
@@ -26,10 +27,10 @@ export default function MembershipTab() {
           show the join / renew prompt so the card is not rendered twice. */}
       {!active && <MembershipCard />}
 
-      <div className="border border-border/50 bg-card/20 p-5">
+      <div className="border border-border/50 bg-card/40 p-4">
         <div className="flex items-center gap-2">
           <ShieldCheck className="h-4 w-4 text-primary" />
-          <h3 className="font-display text-base uppercase tracking-wide text-foreground">Your membership</h3>
+          <h3 className="font-display text-lg uppercase tracking-wide text-foreground">Your membership</h3>
         </div>
         <dl className="mt-4 grid gap-3 sm:grid-cols-3">
           <div className="border border-border/30 bg-black/20 p-3">
@@ -51,18 +52,22 @@ export default function MembershipTab() {
             </dd>
           </div>
         </dl>
-        <p className="mt-3 flex items-start gap-1.5 text-[11px] text-muted-foreground">
+        <p className="mt-3 flex items-start gap-1.5 text-xs text-muted-foreground">
           <Calendar className="mt-px h-3 w-3 shrink-0 text-primary/70" />
           {membershipStatusLine(user)} · Memberships run for {MEMBERSHIP_TERM_MONTHS} months from
           purchase. Renewing early adds a full term to the end of your current one, so you never
           lose time you've paid for.
         </p>
+        {active && (
+          <Link to="/store" className="mt-3 inline-flex min-h-11 items-center gap-2 text-sm font-bold text-accent">
+            <Ticket size={16} /> Renew in the store
+          </Link>
+        )}
       </div>
 
-      <div className="border border-border/50 bg-card/20 p-5">
-        <h3 className="font-display text-base uppercase tracking-wide text-foreground">What you get</h3>
-        {/* Active members already see these directly under their card. */}
-        {!active && perks.length > 0 && (
+      <div className="border border-border/50 bg-card/40 p-4">
+        <h3 className="font-display text-lg uppercase tracking-wide text-foreground">What you get</h3>
+        {perks.length > 0 && (
           <div className="mt-4">
             <PerkList perks={perks} />
           </div>
@@ -73,7 +78,7 @@ export default function MembershipTab() {
               <benefit.icon className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
               <div className="min-w-0">
                 <p className="text-xs font-bold text-foreground">{benefit.title}</p>
-                <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">{benefit.text}</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{benefit.text}</p>
               </div>
             </div>
           ))}

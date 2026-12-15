@@ -76,11 +76,18 @@ export function scrollToAnchor(hash, { offset = DEFAULT_OFFSET, prescroll = null
 
   // Hydrate every lazy section now, so the layout above the target converges
   // while we pin instead of growing later underneath the user.
-  try {
-    window.dispatchEvent(new Event(HYDRATE_EVENT));
-  } catch {
-    /* Event constructor unavailable — sections still hydrate on intersection */
-  }
+  let requested = false;
+  const hydrate = () => {
+    // From another route, the first frame can still show the outgoing page.
+    // Wait until the home sections have mounted before sending the event.
+    if (requested || !document.getElementById("home")) return;
+    requested = true;
+    try {
+      window.dispatchEvent(new Event(HYDRATE_EVENT));
+    } catch {
+      /* Event constructor unavailable — sections still hydrate on intersection */
+    }
+  };
 
   // The user taking over (scrolling, tapping, typing) ends the re-pin.
   const userEvents = ["wheel", "touchstart", "keydown"];
@@ -103,6 +110,7 @@ export function scrollToAnchor(hash, { offset = DEFAULT_OFFSET, prescroll = null
       return;
     }
 
+    hydrate();
     const top = topFor(hash);
 
     // Target not in the DOM yet (route still mounting, or it lives in a lazy

@@ -86,13 +86,6 @@ function formatDate(dateStr) {
   try { return new Date(dateStr).toLocaleDateString("en-AU", { day: "2-digit", month: "short", year: "numeric" }); } catch { return dateStr; }
 }
 
-function getActiveAdCount(sponsorId) {
-  try {
-    const ads = JSON.parse(localStorage.getItem("rlt_ad_config")) || [];
-    return ads.filter((a) => a.sponsor_id === sponsorId && a.is_active).length;
-  } catch { return 0; }
-}
-
 const tierOrder = { premium: 0, standard: 1, community: 2 };
 
 function sortSponsors(list, sortKey) {
@@ -135,12 +128,11 @@ function TierBadge({ tier }) {
 /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 /*  Sponsor Card                                              */
 /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
-function SponsorCard({ sponsor, index, onEdit, onDelete, onToggleActive }) {
+function SponsorCard({ sponsor, adCount, index, onEdit, onDelete, onToggleActive }) {
   const [expanded, setExpanded] = useState(false);
   const [notesValue, setNotesValue] = useState(sponsor.notes || "");
   const tierCfg = TIERS[sponsor.tier] || TIERS.standard;
   const contractStatus = getContractStatus(sponsor);
-  const adCount = getActiveAdCount(sponsor.id);
   const isPremium = sponsor.tier === "premium";
 
   const copyEmail = () => {
@@ -380,7 +372,7 @@ function SponsorCard({ sponsor, index, onEdit, onDelete, onToggleActive }) {
 /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 /*  Main: SponsorManager                                      */
 /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
-export default function SponsorManager() {
+export default function SponsorManager({ ads = [] }) {
   /* ── State ── */
   const [sponsors, setSponsors] = useState(() => readLS(LS_KEY, []));
   // Survives the app being backgrounded/killed mid-form (see use-form-draft).
@@ -571,6 +563,7 @@ export default function SponsorManager() {
                     <SponsorCard
                       key={sponsor.id}
                       sponsor={sponsor}
+                      adCount={ads.filter(ad => ad.sponsor_id === sponsor.id && ad.is_active).length}
                       index={i}
                       onEdit={(s) => { setEditing({ ...s }); setView("form"); setErrors([]); }}
                       onDelete={(id) => setDeleteConfirm(id)}

@@ -60,25 +60,25 @@ export default function InstallAppPrompt() {
           animate={{ y: 0, opacity: 1, scale: 1 }}
           exit={{ y: 110, opacity: 0, scale: 0.96 }}
           transition={{ type: "spring", stiffness: 360, damping: 34 }}
-          className="fixed inset-x-3 bottom-[calc(0.85rem+var(--safe-bottom))] z-[45] mx-auto max-w-md border border-border/70 bg-background/92 shadow-2xl shadow-black/45 backdrop-blur lg:hidden"
+          className="fixed inset-x-3 bottom-[calc(5.3rem+var(--safe-bottom))] rounded-2xl overflow-hidden z-[45] mx-auto max-w-md border border-border/70 bg-card/95 shadow-2xl shadow-black/45 backdrop-blur lg:hidden"
           role="status"
         >
           <div className="cmd-accent-bar h-[2px] w-full" />
           <div className="flex items-start gap-3 p-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center border border-primary/25 bg-primary/10 text-primary">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-primary/25 bg-primary/10 text-primary">
               <Smartphone className="h-5 w-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-primary">
+              <p className="text-sm font-bold text-accent">
                 Add RLT to your phone
               </p>
               {mode === "native" ? (
                 <p className="mt-1 text-xs leading-5 text-slate-200 font-medium">
-                  Install the app shell for faster admin access, offline fallback, and a cleaner mobile launch.
+                  Open your fan account, event schedule and shop from your home screen.
                 </p>
               ) : (
                 <p className="mt-1 text-xs leading-5 text-slate-200 font-medium">
-                  On iPhone, tap Share, then Add to Home Screen for the closest native app feel.
+                  In Safari, tap Share and choose Add to Home Screen.
                 </p>
               )}
             </div>
@@ -96,13 +96,13 @@ export default function InstallAppPrompt() {
               <button
                 type="button"
                 onClick={install}
-                className="ios-pressable flex min-h-11 items-center justify-center gap-2 border border-primary/35 bg-primary text-[10px] font-bold uppercase tracking-[0.18em] text-primary-foreground"
+                className="ios-pressable flex min-h-11 rounded-xl items-center justify-center gap-2 border border-primary/35 bg-primary text-xs font-bold text-primary-foreground"
               >
                 <Download className="h-4 w-4" />
                 Install
               </button>
             ) : (
-              <div className="flex min-h-11 items-center justify-center gap-2 border border-border/60 bg-card/50 text-[10px] font-bold uppercase tracking-[0.18em] text-foreground">
+              <div className="flex min-h-11 rounded-xl items-center justify-center gap-2 border border-border/60 bg-card/50 text-xs font-bold text-foreground">
                 <Share className="h-4 w-4 text-primary" />
                 Share
                 <Plus className="h-4 w-4 text-accent" />
@@ -111,7 +111,7 @@ export default function InstallAppPrompt() {
             <button
               type="button"
               onClick={dismiss}
-              className="ios-pressable flex min-h-11 items-center justify-center border border-border/60 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-300"
+              className="ios-pressable flex min-h-11 rounded-xl items-center justify-center border border-border/60 text-xs font-bold text-slate-300"
             >
               Later
             </button>

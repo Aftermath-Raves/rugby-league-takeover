@@ -10,13 +10,6 @@ import { safeUserHref } from "@/lib/safe-url";
  *   [link text](url)  > blockquote  - / * list items
  *   ## heading  ### smaller heading  ![alt](https://image-url)
  *   Blank lines → paragraph breaks, line breaks preserved.
- *
- *   Block spacing is 16px (my-4) on paragraphs, lists and quotes. It has to
- *   beat the 28px line-height by enough to read as a break: at the old 4px a
- *   paragraph break opened a 32px gap where an ordinary wrapped line already
- *   took 28px, so authors wrote blank lines and saw one solid slab of text.
- *   Headings keep a bigger gap above (mt-6) and a tight one below (mb-2), so
- *   a heading sits with the text it introduces.
  */
 
 /* ── Inline parsing ──────────────────────────────────────── */

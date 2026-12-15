@@ -1,4 +1,6 @@
 import React, { useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+import { selectionChanged, successImpact, errorImpact } from "@/lib/native/haptics";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { CheckCircle2, Circle, Coins, Gift, Loader2, Target } from "lucide-react";
@@ -14,8 +16,9 @@ import { toast } from "@/components/ui/use-toast";
 export default function DailyMissions() {
   const { isAuthenticated, refreshUser } = useAuth();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["dailyMissions"],
     queryFn: async () => {
       const response = await base44.functions.invoke("claimDailyBonus", { claim: false });
@@ -45,6 +48,7 @@ export default function DailyMissions() {
       return response?.data;
     },
     onSuccess: (result) => {
+      successImpact();
       queryClient.invalidateQueries({ queryKey: ["dailyMissions"] });
       toast({
         title: "Daily bonus claimed! 🎉",
@@ -53,6 +57,7 @@ export default function DailyMissions() {
       try { Promise.resolve(refreshUser()).catch(() => {}); } catch { /* ignore */ }
     },
     onError: (error) => {
+      errorImpact();
       queryClient.invalidateQueries({ queryKey: ["dailyMissions"] });
       toast({ title: "Not yet!", description: error.message, variant: "destructive" });
     },
@@ -76,7 +81,7 @@ export default function DailyMissions() {
   const claimable = !!data?.allComplete && !claimed;
 
   return (
-    <section className="relative overflow-hidden border border-border/50 bg-card/35 cmd-glass" aria-label="Daily missions">
+    <section className="community-missions relative overflow-hidden border border-border/50 bg-card/35 cmd-glass" aria-label="Daily missions">
       <div className="h-[2px] w-full bg-gradient-to-r from-emerald-500 via-primary to-amber-400" />
       <div className="p-4">
         <div className="flex items-center justify-between gap-2">
@@ -89,24 +94,31 @@ export default function DailyMissions() {
           </span>
         </div>
 
-        <div className="mt-3 space-y-1.5">
+        <div className="mission-meter" aria-hidden="true">
+          {rows.map((row) => <span key={row.key} data-done={row.done} />)}
+        </div>
+        {isError && !data ? (
+          <button type="button" onClick={() => refetch()} className="min-h-11 text-sm text-accent">Retry loading missions</button>
+        ) : isLoading ? (
+          <p role="status" className="text-sm text-muted-foreground">Checking progress…</p>
+        ) : (
+        <div className="space-y-1.5">
           {rows.map((row, i) => {
-            // A mission you can't act on is just a nag. The unfinished spin
-            // row jumps straight to the slot machine (rendered further down
-            // the same tab / sidebar).
-            const actionable = row.key === "spin" && !row.done;
-            const goToSlot = () => {
-              document.getElementById("slot-machine")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            const actionable = !row.done && !claimed;
+            const goToMission = () => {
+              selectionChanged();
+              const target = { spin: "view=tools&tool=badges", post: "compose=1", react: "view=feed" };
+              navigate("/forum?" + target[row.key]);
             };
             const Row = actionable ? motion.button : motion.div;
             return (
               <Row
                 key={row.key}
-                {...(actionable ? { type: "button", onClick: goToSlot } : {})}
+                {...(actionable ? { type: "button", onClick: goToMission } : {})}
                 initial={{ opacity: 0, x: -8 }}
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ delay: i * 0.05 }}
-                className={`flex w-full items-center gap-2.5 border px-3 py-2 text-left ${
+                className={`flex min-h-11 rounded-lg w-full items-center gap-2.5 border px-3 py-2 text-left ${
                   row.done
                     ? "border-emerald-500/25 bg-emerald-500/[0.05]"
                     : actionable
@@ -127,7 +139,7 @@ export default function DailyMissions() {
               </Row>
             );
           })}
-        </div>
+        </div>)}
 
         {claimed ? (
           <p className="mt-3 flex items-center justify-center gap-1.5 border border-emerald-500/20 bg-emerald-500/[0.05] px-3 py-2.5 text-[10px] font-bold uppercase tracking-wider text-emerald-400">
@@ -138,7 +150,7 @@ export default function DailyMissions() {
             type="button"
             disabled={!claimable || claimMutation.isPending || isLoading}
             onClick={() => claimMutation.mutate()}
-            className={`mt-3 h-10 w-full rounded-none text-[10px] font-bold uppercase tracking-[0.2em] ${
+            className={`mt-3 h-11 w-full rounded-none text-[10px] font-bold uppercase tracking-[0.2em] ${
               claimable
                 ? "bg-gradient-to-r from-emerald-600 to-emerald-500 text-white shadow-[0_0_18px_rgba(16,185,129,0.25)] hover:shadow-[0_0_25px_rgba(16,185,129,0.4)]"
                 : "bg-muted text-slate-400"

@@ -1,86 +1,68 @@
 import React, { useState } from "react";
-import { motion } from "framer-motion";
-import { format } from "date-fns";
-import { Calendar, ArrowRight, Clock, Newspaper, Star } from "lucide-react";
+import { ArrowRight, Clock, Newspaper, Star } from "lucide-react";
 import { plainExcerpt } from "@/lib/markdown";
+import { lightImpact } from "@/lib/native/haptics";
+import "./editorial.css";
 
-const safeFormatDate = (dateStr, fmt = "dd MMM yyyy") => {
-  if (!dateStr) return null;
-  try { const d = new Date(dateStr); return isNaN(d.getTime()) ? null : format(d, fmt); } catch { return null; }
-};
-
-const readingTime = (text) => {
-  if (!text) return "1 min read";
-  const words = text.trim().split(/\s+/).length;
-  return `${Math.max(1, Math.ceil(words / 200))} min read`;
-};
-
-/* Large editorial lead-story card — image left, content right on desktop. */
-export default function FeaturedNewsCard({ article, onClick }) {
-  const [imgError, setImgError] = useState(false);
-  const showFallback = !article.image_url || imgError;
-  const timeEst = readingTime(article.body);
-
+// The headline is the button's accessible name. A stretched hit target keeps
+// the whole card clickable without duplicating the excerpt for screen readers.
+export default function FeaturedNewsCard({ article, onClick, date, time, compact = false, excerpt }) {
+  const [failedImage, setFailedImage] = useState(null);
+  const [portrait, setPortrait] = useState(false);
   return (
-    <motion.article
-      initial={{ opacity: 0, y: 40 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "-60px" }}
-      transition={{ type: "spring", stiffness: 80, damping: 18 }}
-      onClick={() => onClick(article)}
-      className="group relative mb-6 grid cursor-pointer overflow-hidden border border-border bg-card/40 cmd-glass transition-all duration-500 hover:border-primary/50 hover:shadow-[0_0_40px_rgba(249,115,22,0.14)] lg:grid-cols-2"
-    >
-      {/* Top accent line */}
-      <div className="absolute top-0 left-0 right-0 z-20 h-[2px] origin-left scale-x-0 bg-gradient-to-r from-primary via-accent to-primary transition-transform duration-500 group-hover:scale-x-100" />
-
-      {/* Image */}
-      <div className="relative aspect-[16/9] overflow-hidden border-b border-border/50 bg-muted/10 lg:aspect-auto lg:min-h-[380px] lg:border-b-0 lg:border-r">
-        {showFallback ? (
-          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-primary/10 via-card to-accent/10">
-            <Newspaper className="h-14 w-14 text-primary/40" />
+    <article className={`group rlt-story rlt-read-panel ${compact ? "grid-rows-[auto_1fr]" : "rlt-lead mb-5 lg:grid-cols-[1.13fr_1fr]"}`}>
+      <div className={`rlt-story-art relative overflow-hidden ${compact ? "aspect-[16/9]" : "aspect-video lg:aspect-auto lg:min-h-80"}`}>
+        {!article.image_url || article.image_url === failedImage ? (
+          <div className="absolute inset-0 grid place-items-center bg-gradient-to-br from-primary/10 via-card to-accent/10">
+            <Newspaper className="h-14 w-14 text-accent/60" />
           </div>
         ) : (
-          <img
-            src={article.image_url}
-            alt={article.title}
-            loading="lazy"
-            onError={() => setImgError(true)}
-            className="h-full w-full object-cover md:grayscale opacity-90 md:opacity-80 transition duration-700 ease-out group-hover:scale-105 md:group-hover:grayscale-0 group-hover:opacity-100"
-          />
+          <>
+            {portrait && (
+              <img className="rlt-story-bleed" alt="" aria-hidden="true" src={article.image_url} decoding="async" />
+            )}
+            <img
+              key={article.image_url}
+              src={article.image_url}
+              alt=""
+              loading={compact ? "lazy" : "eager"}
+              decoding="async"
+              onLoad={({ currentTarget }) => setPortrait(currentTarget.naturalWidth < currentTarget.naturalHeight * 1.25)}
+              onError={() => setFailedImage(article.image_url)}
+              className={`rlt-story-shot absolute inset-0 h-full w-full ${portrait ? "object-contain" : "object-cover"}`}
+            />
+          </>
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#030512]/80 via-transparent to-transparent opacity-70" />
-        <span className="absolute left-4 top-4 z-10 inline-flex items-center gap-1.5 border border-accent/40 bg-card/85 px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-accent backdrop-blur-sm">
-          <Star className="h-3 w-3 fill-accent" />
-          Lead Story
-        </span>
       </div>
-
-      {/* Content */}
-      <div className="relative z-10 flex flex-col justify-center p-7 lg:p-12">
-        <div className="mb-4 flex items-center gap-3 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-          <span className="inline-flex items-center gap-1.5">
-            <Calendar className="h-3.5 w-3.5 text-primary" />
-            {safeFormatDate(article.published_date) || "Announced"}
-          </span>
-          <span className="h-1 w-1 bg-border" />
-          <span className="inline-flex items-center gap-1.5">
-            <Clock className="h-3 w-3" />
-            {timeEst}
-          </span>
+      <div className={`rlt-story-copy flex min-w-0 flex-col justify-center ${compact ? "p-5" : "p-5 md:p-9"}`}>
+        <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold text-muted-foreground">
+          {!compact && (
+            <span className="rlt-story-stamp">
+              <Star className="h-3 w-3 fill-current" /> Lead story
+            </span>
+          )}
+          <span className="text-accent">{date || "Announcement"}</span>
+          <span className="inline-flex items-center gap-1.5"><Clock size={14} />{time}</span>
+          {article.category && <span>{article.category}</span>}
         </div>
-
-        <h3 className="font-display text-3xl uppercase leading-[0.95] text-foreground transition-colors duration-300 group-hover:text-primary md:text-4xl xl:text-5xl">
-          {article.title}
+        <h3 className={`font-display font-semibold uppercase text-foreground ${compact ? "text-2xl" : "text-3xl md:text-4xl xl:text-5xl"}`}>
+          <button
+            type="button"
+            className="text-left uppercase transition-colors group-hover:text-accent"
+            onClick={() => { lightImpact(); onClick(article); }}
+            aria-haspopup="dialog"
+          >
+            {article.title}
+          </button>
         </h3>
-        <p className="mt-5 line-clamp-4 max-w-xl text-sm leading-relaxed text-muted-foreground md:text-base">
-          {plainExcerpt(article.body)}
+        <p className={`mb-5 mt-3 text-muted-foreground ${compact ? "line-clamp-3 text-sm leading-6" : "line-clamp-4 text-[15px] leading-7"}`}>
+          {excerpt ?? plainExcerpt(article.body)}
         </p>
-
-        <div className="mt-8 flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-primary">
-          <span>Read the full story</span>
-          <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1.5" />
+        <div aria-hidden="true" className={`rlt-story-action flex items-center justify-between border-t border-dashed border-border pt-4 text-sm font-bold text-foreground ${compact ? "mt-auto" : ""}`}>
+          Read story
+          <ArrowRight className="h-5 w-5" />
         </div>
       </div>
-    </motion.article>
+    </article>
   );
 }

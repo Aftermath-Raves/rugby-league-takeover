@@ -4,6 +4,7 @@ import { HYDRATE_EVENT } from "@/lib/scroll-to-anchor";
 export default function LazySection({ children, height = 300, fallback, className = "" }) {
   const [isIntersected, setIsIntersected] = useState(false);
   const ref = useRef(null);
+  const [measuringPage, setMeasuringPage] = useState(false);
 
   useEffect(() => {
     if (!ref.current) return;
@@ -28,11 +29,16 @@ export default function LazySection({ children, height = 300, fallback, classNam
   // An in-page anchor jump (scrollToAnchor) hydrates every section up front so
   // the page above its target stops changing height before it settles.
   useEffect(() => {
-    if (isIntersected || typeof window === "undefined") return;
-    const hydrate = () => setIsIntersected(true);
+    if (typeof window === "undefined") return;
+    const hydrate = () => {
+      setIsIntersected(true);
+      // The browser can replace a skipped section with its intrinsic placeholder
+      // between measurements. Retain real heights after a page-wide anchor jump.
+      setMeasuringPage(true);
+    };
     window.addEventListener(HYDRATE_EVENT, hydrate);
     return () => window.removeEventListener(HYDRATE_EVENT, hydrate);
-  }, [isIntersected]);
+  }, []);
 
   return (
     <div
@@ -41,7 +47,7 @@ export default function LazySection({ children, height = 300, fallback, classNam
       data-section-loading={isIntersected ? undefined : ""}
       style={{
         minHeight: isIntersected ? "auto" : height,
-        contentVisibility: "auto",
+        contentVisibility: measuringPage ? "visible" : "auto",
         // `auto` keeps a section's real height once it has rendered, so off-screen
         // sections don't collapse back to the placeholder size and shift anchors.
         containIntrinsicSize: `auto ${height}px`,

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Lock, Loader2, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { successImpact, errorImpact } from "@/lib/native/haptics";
 import AuthLayout from "@/components/AuthLayout";
 
 export default function ResetPassword() {
@@ -16,6 +17,7 @@ export default function ResetPassword() {
   const [checking, setChecking] = useState(true);
   const [hasSession, setHasSession] = useState(false);
 
+  const [visible, setVisible] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
@@ -68,6 +70,7 @@ export default function ResetPassword() {
     setLoading(true);
     try {
       await base44.auth.resetPassword({ newPassword });
+      successImpact();
       setDone(true);
       // The recovery link signed them in; with the password now changed,
       // take them straight into their account.
@@ -75,6 +78,7 @@ export default function ResetPassword() {
         window.location.href = "/account";
       }, 1500);
     } catch (err) {
+      errorImpact();
       setError(err.message || "Failed to reset password");
     } finally {
       setLoading(false);
@@ -126,7 +130,7 @@ export default function ResetPassword() {
     <AuthLayout
       icon={Lock}
       title="New password"
-      subtitle="Enter your new password below"
+      subtitle="Use at least 8 characters."
     >
       {error && (
         <div className="mb-4 p-3 border border-destructive/30 bg-destructive/10 text-destructive text-xs" role="alert">
@@ -140,7 +144,7 @@ export default function ResetPassword() {
             <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" aria-hidden="true" />
             <Input
               id="password"
-              type="password"
+              type={visible ? "text" : "password"}
               autoComplete="new-password"
               autoFocus
               placeholder="••••••••"
@@ -158,7 +162,7 @@ export default function ResetPassword() {
             <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" aria-hidden="true" />
             <Input
               id="confirm"
-              type="password"
+              type={visible ? "text" : "password"}
               autoComplete="new-password"
               placeholder="••••••••"
               value={confirmPassword}
@@ -169,6 +173,10 @@ export default function ResetPassword() {
             />
           </div>
         </div>
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" checked={visible} onChange={(event) => setVisible(event.target.checked)} />
+          Show passwords
+        </label>
         <Button type="submit" className="w-full h-12 rounded-none font-bold uppercase tracking-wider text-xs bg-primary hover:bg-primary/90 shadow-[0_0_20px_rgba(249,115,22,0.25)] hover:shadow-[0_0_30px_rgba(249,115,22,0.4)] transition-all" disabled={loading}>
           {loading ? (
             <>

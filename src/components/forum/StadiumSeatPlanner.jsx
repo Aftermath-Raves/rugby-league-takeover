@@ -1,255 +1,107 @@
 import React, { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { MapPin, Users, Volume2, Zap, Trophy, Plus, Search } from "lucide-react";
+import { selectionChanged, lightImpact } from "@/lib/native/haptics";
+import { MapPin, Plus, Search } from "lucide-react";
+import { matchesDiscussion } from "./feed/discovery";
 
-const sections = [
-  {
-    id: "aussie-bay",
-    name: "Aussie Fan Zone (Sec 120-128)",
-    description: "The primary supporter bay for Aussie travelers. Bring your team flags, green & gold jerseys, and loudest chanting voices!",
-    vibe: "Explosive ⚡",
-    capacity: "94%",
-    db: "108 dB",
-    query: "Section 120",
-    color: "from-amber-500 to-yellow-400",
-    accentColor: "#fbbf24",
-    x: 120, y: 215, w: 160, h: 35,
-    label: "AUSSIE ZONE (120-128)"
-  },
-  {
-    id: "vip-club",
-    name: "VIP Corporate Suites (Sec 101-110)",
-    description: "Premium suites with private lounge access, high-end buffet dining, and comfortable padded seats with prime views.",
-    vibe: "Exclusive 💎",
-    capacity: "82%",
-    db: "84 dB",
-    query: "Section 101",
-    color: "from-purple-500 to-indigo-500",
-    accentColor: "#a855f7",
-    x: 120, y: 50, w: 160, h: 35,
-    label: "VIP CLUB (101-110)"
-  },
-  {
-    id: "endzone-party",
-    name: "Endzone Party Deck (Sec 140-144)",
-    description: "Lively deck located behind the goal posts, close to the stadium bars and the famous supporter takeover meetup zones.",
-    vibe: "Festive 🔥",
-    capacity: "68%",
-    db: "96 dB",
-    query: "Section 140",
-    color: "from-red-500 to-orange-500",
-    accentColor: "#f97316",
-    x: 50, y: 95, w: 60, h: 110,
-    label: "ENDZONE (140-144)"
-  },
-  {
-    id: "vegas-neon",
-    name: "Vegas Neon Club (Sec 114-118)",
-    description: "High-energy club zone with top-shelf bottle service, standing social spaces, and DJ beats during game intervals.",
-    vibe: "Lively 🎲",
-    capacity: "75%",
-    db: "92 dB",
-    query: "Section 114",
-    color: "from-pink-500 to-cyan-500",
-    accentColor: "#ec4899",
-    x: 290, y: 95, w: 60, h: 110,
-    label: "NEON CLUB (114-118)"
-  }
-];
+// Keep the original quick picks as examples. Anyone can enter the section
+// printed on their ticket, including one outside these ranges.
+const groups = [[101, 110], [114, 118], [120, 128], [140, 144]];
 
-export default function StadiumSeatPlanner({ onFilterSearch, onClaimSeat, currentSearch }) {
-  const [selectedId, setSelectedId] = useState(null);
-  
-  const activeSection = sections.find((s) => s.id === selectedId);
+function initialSection() {
+  try {
+    return localStorage.getItem("rlt_seat_claimed")?.match(/^Section ([a-z0-9]{1,6})$/i)?.[1] || "";
+  } catch { return ""; }
+}
 
-  const handleSelect = (sec) => {
-    if (selectedId === sec.id) {
-      setSelectedId(null);
-    } else {
-      setSelectedId(sec.id);
-    }
-  };
+export default function StadiumSeatPlanner({ onFilterSearch, onClaimSeat, threads = [] }) {
+  const [section, setSection] = useState(initialSection);
+  const [group, setGroup] = useState(null);
+  const valid = /^[a-z0-9]{1,6}$/i.test(section);
+  const query = "Section " + section.toUpperCase();
+  const count = valid ? threads.filter((thread) => matchesDiscussion(thread, query.toLowerCase())).length : 0;
 
   return (
-    <div className="border border-border/60 bg-card/30 cmd-glass overflow-hidden">
-      <div className="h-[2px] w-full cmd-accent-bar" />
-      <div className="p-4 sm:p-5">
-        <div className="flex items-center gap-2.5 mb-1">
-          <div className="p-1.5 bg-primary/10 border border-primary/20">
-            <Trophy className="h-3.5 w-3.5 text-primary" />
-          </div>
-          <div>
-            <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">Stadium Fan Seating Planner</h3>
-            <p className="text-[8px] font-mono uppercase tracking-wider text-slate-300">Allegiant Stadium Supporter Bays</p>
-          </div>
-        </div>
-
-        <p className="text-xs text-slate-300 leading-relaxed mt-2 mb-4">
-          Click on a section of the stadium to explore supporter vibes, filter match-day threads, or claim your seat section to write a post.
+    <section className="overflow-hidden rounded-2xl border border-white/15 bg-card/95">
+      <div className="relative border-b border-dashed border-white/20 bg-gradient-to-r from-primary/10 to-transparent p-5 sm:p-6">
+        <p className="community-kicker"><MapPin className="h-4 w-4" /> Allegiant Stadium</p>
+        <h2 className="font-display text-3xl uppercase leading-tight">Find fans in your section</h2>
+        <p className="mt-2 max-w-md text-sm leading-relaxed text-slate-300">
+          Use the section on your ticket to find meetups. Keep your row, seat number and ticket barcode private.
         </p>
-
-        {/* ── Interactive SVG Map ── */}
-        <div className="relative border border-border/40 bg-black/60 p-4 flex justify-center items-center overflow-hidden">
-          {/* Neon scanline sweeps the stadium */}
-          <div className="absolute inset-0 pointer-events-none overflow-hidden opacity-[0.03]">
-            <div className="absolute left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-primary/50 to-transparent cmd-scan-line" />
+      </div>
+      <div className="space-y-5 p-4 sm:p-6">
+        <form onSubmit={(event) => { event.preventDefault(); if (valid) onFilterSearch(query); }}>
+          <label htmlFor="stadium-section" className="mb-2 block text-sm font-semibold">Your section</label>
+          <input
+            id="stadium-section"
+            className="h-12 w-full rounded-lg border border-white/20 bg-background/80 px-4 text-base font-bold"
+            autoComplete="off"
+            maxLength={6}
+            placeholder="e.g. 124"
+            value={section}
+            onChange={(event) => setSection(event.target.value.trim().toUpperCase())}
+            aria-invalid={section !== "" && !valid}
+            aria-describedby="stadium-result"
+          />
+        </form>
+        <div>
+          <p className="mb-2 text-sm font-semibold">Or choose a range</p>
+          <div className="community-ranges">
+            <svg className="community-pitch" aria-hidden="true" viewBox="0 0 212 112">
+              <rect x="1" y="1" width="210" height="110" rx="6" fill="#063f36" stroke="#56b7a7" />
+              <path d="M10 2V110 M30 2V110 M50 2V110 M70 2V110 M90 2V110 M122 2V110 M142 2V110 M162 2V110 M182 2V110 M202 2V110" stroke="#5ad7b8" opacity=".25" />
+              <path d="M106 2V110 M10 2V110 M202 2V110" stroke="#bffbea" opacity=".7" strokeWidth="2" />
+              <path d="M3 40H14 M3 72H14 M7 40V72 M197 40H208 M197 72H208 M205 40V72" stroke="#ffdb89" strokeWidth="3" />
+            </svg>
+            {groups.map(([start, end]) => (
+              <button
+                type="button"
+                key={start}
+                aria-expanded={group?.[0] === start}
+                onClick={() => { selectionChanged(); setGroup(group?.[0] === start ? null : [start, end]); }}
+                className="min-h-11 rounded-lg border border-white/15 text-sm font-semibold tabular-nums hover:bg-white/5 aria-expanded:border-accent/60 aria-expanded:bg-accent/10 aria-expanded:text-accent"
+              >
+                {start} – {end}
+              </button>
+            ))}
           </div>
-
-          <svg viewBox="0 0 400 300" className="w-full max-w-[340px] h-auto select-none">
-            {/* Stadium Grid Lines */}
-            <circle cx="200" cy="150" r="140" fill="none" stroke="rgba(255, 255, 255, 0.03)" strokeWidth="1" strokeDasharray="3 3" />
-            <circle cx="200" cy="150" r="100" fill="none" stroke="rgba(255, 255, 255, 0.03)" strokeWidth="1" strokeDasharray="3 3" />
-
-            {/* Rugby Field */}
-            <rect x="120" y="95" width="160" height="110" fill="#022c22" stroke="#059669" strokeWidth="1.5" opacity="0.8" />
-            {/* Field Lines */}
-            <line x1="200" y1="95" x2="200" y2="205" stroke="#10b981" strokeWidth="1" opacity="0.5" />
-            <line x1="160" y1="95" x2="160" y2="205" stroke="#10b981" strokeWidth="0.75" opacity="0.3" />
-            <line x1="240" y1="95" x2="240" y2="205" stroke="#10b981" strokeWidth="0.75" opacity="0.3" />
-            {/* Left Goal Post */}
-            <path d="M 120 135 L 114 135 M 114 120 L 114 180 M 120 165 L 114 165" stroke="#fbbf24" strokeWidth="1" fill="none" opacity="0.8" />
-            {/* Right Goal Post */}
-            <path d="M 280 135 L 286 135 M 286 120 L 286 180 M 280 165 L 286 165" stroke="#fbbf24" strokeWidth="1" fill="none" opacity="0.8" />
-            {/* Field Text */}
-            <text x="200" y="153" textAnchor="middle" fill="#047857" fontSize="8" fontWeight="bold" letterSpacing="2" opacity="0.8">RL TAKEOVER</text>
-
-            {/* Stadium Seating Sections */}
-            {sections.map((sec) => {
-              const isSelected = selectedId === sec.id;
-              return (
-                <g key={sec.id} className="cursor-pointer" onClick={() => handleSelect(sec)}>
-                  <motion.rect
-                    x={sec.x}
-                    y={sec.y}
-                    width={sec.w}
-                    height={sec.h}
-                    rx="3"
-                    ry="3"
-                    fill={isSelected ? `url(#${sec.id}-grad)` : "rgba(30, 41, 59, 0.45)"}
-                    stroke={isSelected ? sec.accentColor : "rgba(148, 163, 184, 0.15)"}
-                    strokeWidth={isSelected ? 1.5 : 1}
-                    animate={{
-                      stroke: isSelected ? sec.accentColor : "rgba(148, 163, 184, 0.15)",
-                      fillOpacity: isSelected ? 1 : 0.85
-                    }}
-                    whileHover={{ scale: 1.015, fillOpacity: 0.95 }}
-                    style={{ originX: "200px", originY: "150px" }}
-                  />
-
-                  {/* Section Label Text */}
-                  <text
-                    x={sec.x + sec.w / 2}
-                    y={sec.y + sec.h / 2 + 3}
-                    textAnchor="middle"
-                    fill={isSelected ? "#ffffff" : "rgba(255, 255, 255, 0.3)"}
-                    fontSize={sec.h > 50 ? "7" : "8"}
-                    fontWeight="bold"
-                    letterSpacing="1"
-                    transform={sec.h > 50 ? `rotate(-90 ${sec.x + sec.w / 2} ${sec.y + sec.h / 2})` : ""}
-                    className="pointer-events-none font-mono"
-                  >
-                    {sec.h > 50 ? sec.label.split(" ")[0] : sec.label.replace("ZONE", "").replace("CLUB", "")}
-                  </text>
-
-                  {/* Section Glow Gradients */}
-                  <defs>
-                    <linearGradient id={`${sec.id}-grad`} x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%" stopColor={sec.accentColor} stopOpacity={0.45} />
-                      <stop offset="100%" stopColor={sec.accentColor} stopOpacity={0.15} />
-                    </linearGradient>
-                  </defs>
-                </g>
-              );
-            })}
-          </svg>
+          <p className="mt-2 text-xs text-muted-foreground">Section shortcuts only. Check your ticket for seat directions.</p>
+          {group && (
+            <div className="mt-2 grid grid-cols-3 gap-2 rounded-lg bg-background/70 p-2 sm:grid-cols-5">
+              {Array.from({ length: group[1] - group[0] + 1 }, (_, i) => String(i + group[0])).map((id) => (
+                <button
+                  type="button"
+                  key={id}
+                  aria-pressed={section === id}
+                  aria-label={"Section " + id}
+                  className="min-h-11 rounded-lg border border-white/15 text-sm font-bold hover:bg-white/5 aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+                  onClick={() => { if (section !== id) selectionChanged(); setSection(id); }}
+                >
+                  {id}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
-
-        {/* ── HUD Section details ── */}
-        <div className="mt-4 min-h-[110px] relative border border-border/30 bg-muted/[0.02] p-3 flex flex-col justify-between">
-          <AnimatePresence mode="wait">
-            {activeSection ? (
-              <motion.div
-                key={activeSection.id}
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.15 }}
-                className="space-y-3"
-              >
-                <div>
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                      <MapPin className="h-3.5 w-3.5" style={{ color: activeSection.accentColor }} />
-                      {activeSection.name}
-                    </p>
-                    <span className="text-[8px] font-mono uppercase font-bold px-1.5 py-0.5 rounded-sm bg-primary/10 border border-primary/20 text-primary">
-                      Active HUD
-                    </span>
-                  </div>
-                  <p className="text-[10px] text-slate-250 leading-relaxed mt-1">
-                    {activeSection.description}
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2 border-t border-border/25 pt-2">
-                  <div className="text-center">
-                    <p className="text-[8px] font-bold uppercase tracking-wider text-slate-300 flex items-center justify-center gap-1">
-                      <Zap className="h-2.5 w-2.5" /> Vibe
-                    </p>
-                    <p className="text-xs font-bold text-foreground mt-0.5">{activeSection.vibe}</p>
-                  </div>
-                  <div className="text-center border-x border-border/20">
-                    <p className="text-[8px] font-bold uppercase tracking-wider text-slate-300 flex items-center justify-center gap-1">
-                      <Users className="h-2.5 w-2.5" /> Capacity
-                    </p>
-                    <p className="text-xs font-bold text-foreground mt-0.5">{activeSection.capacity}</p>
-                  </div>
-                  <div className="text-center">
-                    <p className="text-[8px] font-bold uppercase tracking-wider text-slate-300 flex items-center justify-center gap-1">
-                      <Volume2 className="h-2.5 w-2.5" /> Sound
-                    </p>
-                    <p className="text-xs font-bold text-foreground mt-0.5">{activeSection.db}</p>
-                  </div>
-                </div>
-
-                {/* Direct Action buttons inside HUD */}
-                <div className="flex gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => onFilterSearch(activeSection.query)}
-                    className="flex-1 flex min-h-[36px] items-center justify-center gap-1.5 border border-border/50 bg-neutral-900/60 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-foreground hover:bg-neutral-900 hover:border-primary/30 transition-all"
-                  >
-                    <Search className="h-3 w-3" /> Filter Posts
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onClaimSeat(activeSection.query)}
-                    className="flex-1 flex min-h-[36px] items-center justify-center gap-1.5 bg-primary px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-primary-foreground hover:bg-primary/90 shadow-[0_0_10px_rgba(249,115,22,0.2)] transition-all"
-                  >
-                    <Plus className="h-3 w-3" /> Claim Seat
-                  </button>
-                </div>
-              </motion.div>
-            ) : (
-              <motion.div
-                key="empty-hud"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="flex-1 flex flex-col justify-center items-center text-center p-4"
-              >
-                <MapPin className="h-6 w-6 text-slate-400 mb-2 cmd-pulse" />
-                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-300">
-                  NO SECTOR SELECTED
-                </p>
-                <p className="text-[9px] text-slate-300 mt-0.5">
-                  Select any section on the vector map to activate stadium controls.
-                </p>
-              </motion.div>
-            )}
-          </AnimatePresence>
+        <div className="border-t border-white/15 pt-4">
+          <p id="stadium-result" role="status" className="text-sm leading-relaxed text-slate-300">
+            {!section ? "Choose a section to search or write a meetup post."
+              : !valid ? "Use only letters and numbers."
+              : count ? count + (count === 1 ? " discussion mentions " : " discussions mention ") + query + "."
+              : "No discussions found for " + query + ". Start a meetup post."}
+          </p>
+          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <button type="button" disabled={!valid} onClick={() => { lightImpact(); onFilterSearch(query); }}
+              className="flex min-h-12 items-center justify-center gap-2 rounded-lg border border-white/20 text-sm font-bold hover:bg-white/5 disabled:opacity-50">
+              <Search className="h-4 w-4" /> Find posts
+            </button>
+            <button type="button" disabled={!valid} onClick={() => onClaimSeat(query)}
+              className="flex min-h-12 items-center justify-center gap-2 rounded-lg bg-primary text-sm font-bold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
+              <Plus className="h-4 w-4" /> Write a meetup post
+            </button>
+          </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 }

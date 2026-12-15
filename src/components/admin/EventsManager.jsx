@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { useAdminCreateIntent } from "./useAdminIntent";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import { Trash2, Plus, X, CalendarPlus, Ticket, Save, Calendar, MapPin, ChevronDown, Image, Eye, EyeOff, AlertCircle } from "lucide-react";
@@ -310,6 +311,7 @@ export default function EventsManager({ events = [] }) {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState(emptyEvent);
   const [showCreate, setShowCreate] = useState(false);
+  useAdminCreateIntent(setShowCreate);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["events"] });
 

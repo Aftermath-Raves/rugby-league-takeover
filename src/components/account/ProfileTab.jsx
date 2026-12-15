@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Save } from "lucide-react";
+import { Save, Vibrate } from "lucide-react";
+import { feedbackEnabled, setFeedbackEnabled, supportsFeedback, selectionChanged, successImpact, errorImpact } from "@/lib/native/haptics";
 import { base44 } from "@/api/base44Client";
 import { appParams } from "@/lib/app-params";
 import { useAuth } from "@/lib/AuthContext";
@@ -48,12 +49,24 @@ const profileFields = (user) => ({
   marketing_opt_in: user?.marketing_opt_in === true,
 });
 
-export default function ProfileTab() {
+export default function ProfileTab({ draftRef }) {
   const { user, updateProfile } = useAuth();
-  const [draft, setDraft] = useState(() => profileFields(user));
+  const [feedback, setFeedback] = useState(feedbackEnabled);
+  useEffect(() => {
+    const update = () => setFeedback(feedbackEnabled());
+    window.addEventListener("rlt-feedback-changed", update);
+    return () => window.removeEventListener("rlt-feedback-changed", update);
+  }, []);
+  const [draft, setDraft] = useState(() => (
+    user?.id && draftRef?.current?.id === user.id ? draftRef.current.fields : profileFields(user)
+  ));
 
   const originalSnapshot = useMemo(() => JSON.stringify(profileFields(user)), [user]);
   const isDirty = JSON.stringify(draft) !== originalSnapshot;
+
+  useEffect(() => {
+    if (draftRef) draftRef.current = isDirty ? { id: user?.id, fields: draft } : null;
+  }, [draftRef, draft, user?.id, isDirty]);
 
   useEffect(() => {
     if (!isDirty) return;
@@ -77,8 +90,15 @@ export default function ProfileTab() {
 
   const saveMutation = useMutation({
     mutationFn: () => updateProfile(draft),
-    onSuccess: () => toast({ title: "Profile saved", description: "Your details have been updated." }),
-    onError: (error) => toast({ title: "Save failed", description: error.message, variant: "destructive" }),
+    onSuccess: () => {
+      if (draftRef?.current?.fields === draft) draftRef.current = null;
+      successImpact();
+      toast({ title: "Profile saved", description: "Your details have been updated." });
+    },
+    onError: (error) => {
+      errorImpact();
+      toast({ title: "Save failed", description: error.message, variant: "destructive" });
+    },
   });
 
   const update = (field, value) => setDraft((current) => ({ ...current, [field]: value }));
@@ -95,15 +115,20 @@ export default function ProfileTab() {
   return (
     <div className="grid gap-6">
       {isDirty && (
-        <div className="sticky top-0 z-20 flex items-center gap-2 border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-xs font-bold uppercase tracking-wider text-amber-400">
-          <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
-          You have unsaved changes
+        <div className="sticky top-[var(--safe-top)] z-20 flex flex-wrap items-center justify-between gap-2 border border-amber-500/40 bg-card p-2 text-sm text-amber-200 shadow-lg">
+          <span role="status" className="pl-2 font-semibold">Unsaved changes</span>
+          <div className="flex gap-2">
+            <Button type="button" variant="ghost" className="min-h-11" disabled={saveMutation.isPending}
+              onClick={() => setDraft(profileFields(user))}>Reset</Button>
+            <Button type="button" className="min-h-11" disabled={saveMutation.isPending}
+              onClick={() => saveMutation.mutate()}>{saveMutation.isPending ? "Saving…" : "Save"}</Button>
+          </div>
         </div>
       )}
-      <div className="grid gap-5 border border-border bg-card p-6 md:grid-cols-2">
+      <div className="grid gap-5 border border-border bg-card p-4 sm:p-6 md:grid-cols-2">
         <div className="grid gap-2">
           <Label htmlFor="profile-full-name" className="text-xs uppercase tracking-widest text-muted-foreground font-bold">Full name</Label>
-          <Input id="profile-full-name" value={draft.full_name} onChange={(e) => update("full_name", e.target.value)} className="h-12 rounded-none border-border bg-background" />
+          <Input id="profile-full-name" autoComplete="name" value={draft.full_name} onChange={(e) => update("full_name", e.target.value)} className="h-12 rounded-none border-border bg-background" />
         </div>
         <div className="grid gap-2">
           <Label htmlFor="profile-email" className="text-xs uppercase tracking-widest text-muted-foreground font-bold">Email</Label>
@@ -112,24 +137,24 @@ export default function ProfileTab() {
         </div>
         <div className="grid gap-2">
           <Label htmlFor="profile-phone" className="text-xs uppercase tracking-widest text-muted-foreground font-bold">Phone</Label>
-          <Input id="profile-phone" value={draft.phone} onChange={(e) => update("phone", e.target.value)} className="h-12 rounded-none border-border bg-background" />
+          <Input id="profile-phone" type="tel" autoComplete="tel" value={draft.phone} onChange={(e) => update("phone", e.target.value)} className="h-12 rounded-none border-border bg-background" />
         </div>
         <div className="grid gap-2">
           <Label htmlFor="profile-postcode" className="text-xs uppercase tracking-widest text-muted-foreground font-bold">Postcode</Label>
-          <Input id="profile-postcode" value={draft.postcode} onChange={(e) => update("postcode", e.target.value)} className="h-12 rounded-none border-border bg-background" />
+          <Input id="profile-postcode" autoComplete="postal-code" value={draft.postcode} onChange={(e) => update("postcode", e.target.value)} className="h-12 rounded-none border-border bg-background" />
         </div>
         <div className="grid gap-2">
           <Label htmlFor="profile-city" className="text-xs uppercase tracking-widest text-muted-foreground font-bold">City / town</Label>
-          <Input id="profile-city" value={draft.city} onChange={(e) => update("city", e.target.value)} placeholder="e.g. Sydney" className="h-12 rounded-none border-border bg-background" />
+          <Input id="profile-city" autoComplete="address-level2" value={draft.city} onChange={(e) => update("city", e.target.value)} placeholder="e.g. Sydney" className="h-12 rounded-none border-border bg-background" />
         </div>
         <div className="grid gap-2">
           <Label htmlFor="profile-country" className="text-xs uppercase tracking-widest text-muted-foreground font-bold">Country</Label>
-          <Input id="profile-country" value={draft.country} onChange={(e) => update("country", e.target.value)} placeholder="e.g. Australia" className="h-12 rounded-none border-border bg-background" />
+          <Input id="profile-country" autoComplete="country-name" value={draft.country} onChange={(e) => update("country", e.target.value)} placeholder="e.g. Australia" className="h-12 rounded-none border-border bg-background" />
         </div>
         <div className="grid gap-2">
           <Label htmlFor="profile-team" className="text-xs uppercase tracking-widest text-muted-foreground font-bold">Team you support</Label>
           <Select value={draft.favourite_team} onValueChange={(value) => update("favourite_team", value)}>
-            <SelectTrigger className="rounded-none">
+            <SelectTrigger id="profile-team" className="min-h-12">
               <SelectValue placeholder="Select a team">
                 {draft.favourite_team ? (
                   <span className="flex items-center gap-2">
@@ -165,7 +190,7 @@ export default function ProfileTab() {
           <Label htmlFor="profile-avatar" className="text-xs uppercase tracking-widest text-muted-foreground font-bold">Avatar</Label>
           <div className="flex items-center gap-3">
             {draft.avatar_url && <img src={draft.avatar_url} alt="Avatar" className="h-12 w-12 rounded-none border border-border object-cover" />}
-            <div className="flex-1"><MediaUploader label="Upload avatar" accept="image/*" onUploaded={(url) => update("avatar_url", url)} /></div>
+            <div className="min-w-0 flex-1"><MediaUploader label="Upload avatar" accept="image/*" onUploaded={(url) => update("avatar_url", url)} /></div>
           </div>
         </div>
         <div className="grid gap-2 md:col-span-2">
@@ -175,7 +200,7 @@ export default function ProfileTab() {
       </div>
 
       {/* Forum visibility — what shows next to your name on the forum */}
-      <div className="grid gap-3 border border-border bg-card p-6">
+      <div className="grid gap-3 border border-border bg-card p-4 sm:p-6">
         <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Forum profile</p>
         <label className="flex items-center justify-between text-sm">
           <span>Show my location (city / country) next to my name on the forum</span>
@@ -187,8 +212,27 @@ export default function ProfileTab() {
         </label>
       </div>
 
+      {supportsFeedback() && (
+        <label className="supporter-feedback">
+          <Vibrate aria-hidden size={21} />
+          <span>
+            <strong>Touch feedback</strong>
+            <span>Vibrate on taps and confirmations. Applies immediately on this device.</span>
+          </span>
+          <Switch
+            aria-label="Touch feedback on this device"
+            checked={feedback}
+            onCheckedChange={(enabled) => {
+              setFeedbackEnabled(enabled);
+              setFeedback(enabled);
+              if (enabled) selectionChanged();
+            }}
+          />
+        </label>
+      )}
+
       {/* Notification Preferences */}
-      <div className="grid gap-4 border border-border bg-card p-6">
+      <div className="grid gap-4 border border-border bg-card p-4 sm:p-6">
         <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Notification Preferences</p>
         <div className="space-y-4">
           <label className="flex items-center justify-between text-sm cursor-pointer select-none">

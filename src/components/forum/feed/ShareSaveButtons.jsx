@@ -1,23 +1,29 @@
 /* ━━━ Share / Save thread buttons ━━━━━━━━━━━━━━━━━━━━━━━
  * Extracted verbatim from src/pages/Forum.jsx (behaviour-preserving).
  */
-import React, { useState } from "react";
+import React, { useSyncExternalStore } from "react";
 import { Share2, Bookmark } from "lucide-react";
 import { toast } from "@/components/ui/use-toast";
 import { threadUrl } from "./forumHelpers";
 import { useNativeShare } from "@/hooks/useNativeShare";
+import { lightImpact, errorImpact } from "@/lib/native/haptics";
 
 const SAVED_KEY = "rlt_saved_posts";
-const getSavedPosts = () => {
-  try { return JSON.parse(localStorage.getItem(SAVED_KEY) || "[]"); } catch { return []; }
+export const getSavedPosts = () => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SAVED_KEY) || "[]");
+    return Array.isArray(saved) ? saved : [];
+  } catch { return []; }
 };
-const isPostSaved = (id) => getSavedPosts().includes(id);
-const toggleSavedPost = (id) => {
-  const saved = getSavedPosts();
-  const next = saved.includes(id) ? saved.filter((x) => x !== id) : [...saved, id];
-  try { localStorage.setItem(SAVED_KEY, JSON.stringify(next)); } catch { /* ignore */ }
-  return next.includes(id);
-};
+
+function subscribeToSaved(listener) {
+  window.addEventListener("storage", listener);
+  window.addEventListener("rlt_saved_posts_changed", listener);
+  return () => {
+    window.removeEventListener("storage", listener);
+    window.removeEventListener("rlt_saved_posts_changed", listener);
+  };
+}
 
 export function ShareButton({ post }) {
   const { share } = useNativeShare();
@@ -41,16 +47,24 @@ export function ShareButton({ post }) {
 }
 
 export function SaveButton({ post }) {
-  const [saved, setSaved] = useState(() => isPostSaved(post?.id));
+  // Keep the card, open thread and saved view in sync, including across tabs.
+  const saved = useSyncExternalStore(subscribeToSaved, () => getSavedPosts().includes(post.id), () => false);
   const onToggle = () => {
-    const now = toggleSavedPost(post?.id);
-    setSaved(now);
+    const ids = getSavedPosts();
+    const now = !ids.includes(post.id);
+    const next = now ? [...ids, post.id] : ids.filter((id) => id !== post.id);
+    try { localStorage.setItem(SAVED_KEY, JSON.stringify(next)); }
+    catch {
+      errorImpact();
+      toast({ title: "Couldn’t update saved posts", description: "Check your device storage and try again.", variant: "destructive" });
+      return;
+    }
+    lightImpact();
     window.dispatchEvent(new CustomEvent("rlt_saved_posts_changed"));
-    toast({ title: now ? "Saved" : "Removed", description: now ? "Added to your saved threads." : "Removed from saved threads." });
   };
   return (
-    <button type="button" onClick={onToggle} title={saved ? "Saved" : "Save thread"} className={`forum-action-button flex min-h-11 items-center justify-center gap-1.5 border border-transparent px-3 py-2 text-xs transition-colors ${saved ? "text-primary" : "text-slate-300 hover:text-foreground"}`}>
-      <Bookmark className={`h-3.5 w-3.5 ${saved ? "fill-primary" : ""}`} />
+    <button type="button" onClick={onToggle} aria-label="Save thread" aria-pressed={saved} title={saved ? "Remove from saved" : "Save thread"} className={`forum-action-button community-save flex min-h-11 items-center justify-center gap-1.5 border border-transparent px-3 py-2 text-xs transition-colors ${saved ? "text-primary" : "text-slate-300 hover:text-foreground"}`}>
+      <Bookmark className={`h-4 w-4 ${saved ? "fill-primary" : ""}`} />
     </button>
   );
 }

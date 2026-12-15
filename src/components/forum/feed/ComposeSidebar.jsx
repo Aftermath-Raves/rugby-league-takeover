@@ -1,7 +1,7 @@
 /* ━━━ Compose Sidebar (Premium Enhanced) ━━━━━━━━━━━━━━━━━
  * Extracted verbatim from src/pages/Forum.jsx (behaviour-preserving).
  */
-import React, { lazy, Suspense } from "react";
+import React from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Link } from "react-router-dom";
 import {
@@ -20,26 +20,16 @@ import OnlineUsersWidget from "./OnlineUsersWidget";
 import RecentActivityFeed from "./RecentActivityFeed";
 import CollapsibleGuidelines from "./CollapsibleGuidelines";
 import { getCategoryMeta, getEngagement } from "./forumHelpers";
-
-// Lazy-load heavy feature islands (same as Forum.jsx) to avoid chunk conflicts
-const StadiumSeatPlanner = lazy(() => import("@/components/forum/StadiumSeatPlanner"));
-const ScorePredictor = lazy(() => import("@/components/forum/ScorePredictor"));
-const SlotMachineBadgeUnlock = lazy(() => import("@/components/forum/SlotMachineBadgeUnlock"));
-
-const SidebarSuspense = ({ children }) => (
-  <Suspense fallback={<div className="h-24 bg-card/10 animate-pulse border border-border/10" />}>
-    {children}
-  </Suspense>
-);
+import { countReplies } from "./discovery";
 
 const categories = [
   { value: "All" },
   ...FORUM_CATEGORIES.map((value) => ({ value })),
 ];
 
-export default function ComposeSidebar({ draft, setDraft, isAuthenticated, user, submittedForReview, onSubmit, isPending, editTarget = null, onCancelEdit, allThreads, people = [], onFilterSearch, onClaimSeat, searchQuery, onSharePrediction }) {
+export default function ComposeSidebar({ draft, setDraft, isAuthenticated, user, submittedForReview, onSubmit, isPending, editTarget = null, onCancelEdit, allThreads, people = [], extras }) {
   return (
-    <aside className="sticky top-24 space-y-4">
+    <aside className="community-sidebar space-y-4">
       {/* Compose Card. The id is the scroll target for "New Discussion":
           aiming at the sidebar instead landed on the rank card above it. */}
       <div id="forum-compose-card" className="scroll-mt-24 border border-border/60 bg-card/30 cmd-glass overflow-hidden">
@@ -51,13 +41,9 @@ export default function ComposeSidebar({ draft, setDraft, isAuthenticated, user,
             </div>
             <div>
               <h2 className="font-display text-lg uppercase tracking-wide">{editTarget ? "Edit Discussion" : "Start a Discussion"}</h2>
-              <p className="text-[8px] font-mono uppercase tracking-wider text-slate-300">Connect with fellow fans</p>
             </div>
           </div>
 
-          <p className="text-xs leading-relaxed text-slate-200 mt-3 mb-4">
-            Got questions about tickets, meetups, flights, or Vegas? Post a topic and connect with other Rugby League fans.
-          </p>
 
           <AnimatePresence>
             {submittedForReview && (
@@ -71,7 +57,6 @@ export default function ComposeSidebar({ draft, setDraft, isAuthenticated, user,
                   <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
                   <p className="text-xs font-bold text-emerald-400">Posted — you're live!</p>
                 </div>
-                <p className="text-[10px] text-emerald-400/60 mt-1">Your post is now visible to the community.</p>
               </motion.div>
             )}
           </AnimatePresence>
@@ -90,15 +75,14 @@ export default function ComposeSidebar({ draft, setDraft, isAuthenticated, user,
               <div className="flex items-center gap-2 border border-border/30 bg-muted/[0.04] px-3 py-2">
                 <UserAvatar name={user?.full_name || user?.email} size="sm" showStatus src={user?.avatar_url} />
                 <div>
-                  <p className="text-xs font-bold text-foreground">{user?.full_name || user?.email}</p>
-                  <p className="text-[8px] text-slate-300 font-bold">Authenticated</p>
+                  <p className="text-sm break-words font-bold text-foreground">{user?.full_name || user?.email}</p>
                 </div>
               </div>
 
             <div className="space-y-1">
-              <label className="text-[8px] font-bold uppercase tracking-[0.2em] text-slate-200">Category</label>
+              <label htmlFor="forum-compose-category" className="text-xs font-bold uppercase tracking-[0.2em] text-slate-200">Category</label>
               <Select value={draft.category} onValueChange={(v) => setDraft({ ...draft, category: v })}>
-                <SelectTrigger className="h-11 rounded-none border-border bg-background text-left text-sm"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="forum-compose-category" className="h-11 rounded-none border-border bg-background text-left text-sm"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {categories.filter((c) => c.value !== "All").map((c) => {
                     const m = getCategoryMeta(c.value);
@@ -116,16 +100,16 @@ export default function ComposeSidebar({ draft, setDraft, isAuthenticated, user,
             </div>
 
             <div className="space-y-1">
-              <label className="text-[8px] font-bold uppercase tracking-[0.2em] text-slate-200">Topic Title</label>
+              <label htmlFor="forum-compose-title" className="text-xs font-bold uppercase tracking-[0.2em] text-slate-200">Topic Title</label>
               <Input id="forum-compose-title" required placeholder="What's on your mind?" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} className="h-11 rounded-none border-border bg-background text-sm" />
             </div>
 
             <div className="space-y-1">
-              <label className="text-[8px] font-bold uppercase tracking-[0.2em] text-slate-200">Message</label>
-              <MentionTextarea required people={people} placeholder="Share your thoughts, questions, or tips… use @ to mention" value={draft.body} onChange={(val) => setDraft({ ...draft, body: val })} className="min-h-24 rounded-none border-border bg-background text-sm leading-relaxed resize-none" />
+              <label htmlFor="forum-compose-body" className="text-xs font-bold uppercase tracking-[0.2em] text-slate-200">Message</label>
+              <MentionTextarea id="forum-compose-body" required people={people} placeholder="Share your thoughts, questions, or tips… use @ to mention" value={draft.body} onChange={(val) => setDraft({ ...draft, body: val })} className="min-h-24 rounded-none border-border bg-background text-sm leading-relaxed resize-none" />
             </div>
             <div className="space-y-1">
-              <label className="text-[8px] font-bold uppercase tracking-[0.2em] text-slate-200">Attach image / GIF / video</label>
+              <label className="text-xs font-bold uppercase tracking-[0.2em] text-slate-200">Attach image / GIF / video</label>
               <MediaAttach value={draft.media_url} onChange={(url) => setDraft({ ...draft, media_url: url })} />
             </div>
 
@@ -151,32 +135,13 @@ export default function ComposeSidebar({ draft, setDraft, isAuthenticated, user,
                 Cancel edit
               </Button>
             )}
-            <p className="text-[8px] text-center text-slate-400 font-bold">Posts appear instantly &amp; are public — please keep it civil</p>
+            <p className="text-xs text-slate-300">Posts are public. Keep personal details private.</p>
           </form>
           )}
         </div>
       </div>
 
-      {/* Stadium Seating Planner */}
-      <SidebarSuspense>
-        <StadiumSeatPlanner
-          onFilterSearch={onFilterSearch}
-          onClaimSeat={onClaimSeat}
-          currentSearch={searchQuery}
-        />
-      </SidebarSuspense>
-
-      {/* Score Predictor */}
-      <SidebarSuspense>
-        <ScorePredictor
-          onSharePrediction={onSharePrediction}
-        />
-      </SidebarSuspense>
-
-      {/* Vegas Takeover Slot Machine */}
-      <SidebarSuspense>
-        <SlotMachineBadgeUnlock />
-      </SidebarSuspense>
+      {extras}
 
       {/* Top Contributors */}
       <TopContributors allThreads={allThreads} />
@@ -195,7 +160,7 @@ export default function ComposeSidebar({ draft, setDraft, isAuthenticated, user,
         <div className="space-y-2.5">
           {[
             { icon: MessageSquare, label: "Total Threads", value: allThreads.length },
-            { icon: MessageCircle, label: "Total Replies", value: allThreads.reduce((s, t) => s + (t.replies || []).length, 0) },
+            { icon: MessageCircle, label: "Total Replies", value: allThreads.reduce((s, t) => s + countReplies(t), 0) },
             { icon: Users, label: "Contributors", value: new Set(allThreads.map((t) => t.author_name)).size },
             { icon: BarChart3, label: "Total Views", value: allThreads.reduce((s, t) => s + getEngagement(t).views, 0) },
           ].map(({ icon: SIcon, label, value }) => (

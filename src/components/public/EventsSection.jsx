@@ -1,98 +1,12 @@
-import React, { useState, useMemo } from "react";
-import { motion } from "framer-motion";
-import { CalendarDays, Clock, MapPin, ArrowUpRight, Ticket } from "lucide-react";
+import React, { useState } from "react";
+import { CalendarDays, Clock, MapPin, ArrowUpRight, ArrowRight, Ticket } from "lucide-react";
+import { lightImpact, selectionChanged } from "@/lib/native/haptics";
 import SectionHeader from "./SectionHeader";
 import PublicDetailSheet from "./PublicDetailSheet";
 import { formatVegasDate, formatVegasEventTime } from "@/lib/vegas-time";
-
-const formatPrice = (value) => {
-  const number = Number(value);
-  return Number.isFinite(number) && number > 0 ? `$${number.toFixed(2)}` : "";
-};
-
-function EventDetailTickets({ event }) {
-  if (!event) return null;
-  const tickets = (event.tickets || []).filter((ticket) => ticket && (ticket.name || ticket.url));
-  const hasTicketUrl = Boolean(event.ticket_url);
-
-  if (event.is_coming_soon || (!tickets.length && !hasTicketUrl)) {
-    return (
-      <div className="border border-border/50 bg-background/30 p-4">
-        <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.24em] text-muted-foreground">Tickets & purchase links</p>
-        <div className="flex min-h-11 items-center justify-between border border-border/50 bg-background/30 px-4 py-3 text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground">
-          <span>Ticket details coming soon</span>
-          <span>Not on sale yet</span>
-        </div>
-        <p className="mt-2 text-[10px] leading-4 text-muted-foreground">A direct purchase link will appear here once this event has confirmed ticket sales.</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="border border-primary/30 bg-primary/[0.045] p-4">
-      <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.24em] text-primary">Tickets & purchase links</p>
-      <div className="grid gap-2">
-        {tickets.map((ticket, index) => (
-          ticket.sold_out || !ticket.url ? (
-            <div key={index} className="flex items-center justify-between border border-border/50 bg-background/30 px-4 py-3 text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground">
-              <span>{ticket.name || "Ticket"} {formatPrice(ticket.price_aud) && `· ${formatPrice(ticket.price_aud)}`}</span>
-              <span>{ticket.sold_out ? "Sold out" : "Soon"}</span>
-            </div>
-          ) : (
-            <a key={index} href={ticket.url} target="_blank" rel="noreferrer" className="flex min-h-11 items-center justify-between border border-primary bg-primary/10 px-4 py-3 text-xs font-bold uppercase tracking-[0.16em] text-primary transition-colors hover:bg-primary hover:text-primary-foreground">
-              <span>{ticket.name || "Buy tickets"} {formatPrice(ticket.price_aud) && `· ${formatPrice(ticket.price_aud)}`}</span>
-              <span className="flex items-center gap-1">Buy <ArrowUpRight className="h-4 w-4" /></span>
-            </a>
-          )
-        ))}
-        {hasTicketUrl && (
-          <a href={event.ticket_url} target="_blank" rel="noreferrer" className="flex min-h-11 items-center justify-between border border-primary bg-primary/10 px-4 py-3 text-xs font-bold uppercase tracking-[0.16em] text-primary transition-colors hover:bg-primary hover:text-primary-foreground">
-            <span>Official tickets & event info</span>
-            <span className="flex items-center gap-1">Open <ArrowUpRight className="h-4 w-4" /></span>
-          </a>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function EventTickets({ event }) {
-  const tickets = (event.tickets || []).filter((t) => t && (t.name || t.url));
-
-  if (event.is_coming_soon) {
-    return <div className="mt-6 inline-flex w-fit border border-border px-5 py-3 text-xs font-bold uppercase tracking-[0.24em] text-muted-foreground">Details coming soon</div>;
-  }
-
-  if (tickets.length > 0) {
-    return (
-      <div className="mt-6 grid gap-2">
-        {tickets.map((ticket, i) => (
-          ticket.sold_out || !ticket.url ? (
-            <div key={i} className="flex items-center justify-between border border-border px-4 py-3 text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground">
-              <span>{ticket.name || "Ticket"} {formatPrice(ticket.price_aud) && `· ${formatPrice(ticket.price_aud)}`}</span>
-              <span>{ticket.sold_out ? "Sold out" : "Soon"}</span>
-            </div>
-          ) : (
-            <a key={i} href={ticket.url} target="_blank" rel="noreferrer" className="flex items-center justify-between border border-primary px-4 py-3 min-h-[44px] text-xs font-bold uppercase tracking-[0.16em] text-primary transition-colors hover:bg-primary hover:text-primary-foreground">
-              <span>{ticket.name || "Buy tickets"} {formatPrice(ticket.price_aud) && `· ${formatPrice(ticket.price_aud)}`}</span>
-              <span className="flex items-center gap-1">Buy <ArrowUpRight className="h-4 w-4" /></span>
-            </a>
-          )
-        ))}
-      </div>
-    );
-  }
-
-  if (event.ticket_url) {
-    return (
-      <a href={event.ticket_url} target="_blank" rel="noreferrer" className="mt-6 inline-flex w-fit items-center gap-2 border border-primary px-5 py-3 min-h-[44px] text-xs font-bold uppercase tracking-[0.2em] text-primary transition-colors hover:bg-primary hover:text-primary-foreground">
-        <Ticket className="h-4 w-4" /> Tickets & info <ArrowUpRight className="h-4 w-4" />
-      </a>
-    );
-  }
-
-  return <div className="mt-6 inline-flex w-fit border border-border px-5 py-3 text-xs font-bold uppercase tracking-[0.24em] text-muted-foreground">More info soon</div>;
-}
+import { hideBrokenImage } from "@/lib/img-fallback";
+import { downloadCalendar, localKickoff, scheduleDate } from "./vegas-calendar";
+import "./vegas-week.css";
 
 const fallbackEvents = [
   {
@@ -108,186 +22,194 @@ const fallbackEvents = [
   },
 ];
 
-function EventCard({ event, featured, index, onClick }) {
-  const photo = event.photo_urls?.[0];
+const categories = ["All", "Official events", "Supporter meetups", "Pool parties"];
+
+function categoryFor(event) {
+  const title = (event.title || "").toLowerCase();
+  const desc = (event.blurb || "").toLowerCase();
+  if (/swim|pool/.test(title) || desc.includes("pool")) return "Pool parties";
+  if (/meetup|drinks|party/.test(title) || desc.includes("meetup")) return "Supporter meetups";
+  return "Official events";
+}
+
+function EventTickets({ event, detail = false }) {
+  const tickets = (event.tickets || []).filter((ticket) => ticket && (ticket.name || ticket.url));
+  const showOfficial = event.ticket_url && (detail || !tickets.length);
+  if (event.is_coming_soon || (!tickets.length && !showOfficial)) {
+    return detail ? (
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Ticket size={18} /> Ticket details coming soon
+      </p>
+    ) : null;
+  }
+
   return (
-    <motion.article
-      initial={{ opacity: 0, y: 30 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "-60px" }}
-      transition={{ delay: index * 0.1, duration: 0.5 }}
-      onClick={() => onClick(event)}
-      className={`group flex flex-col overflow-hidden border border-border/40 bg-card/30 backdrop-blur-sm hover:border-primary/30 hover:-translate-y-1 hover:shadow-[0_8px_30px_hsl(var(--primary)/0.1)] transition-all duration-300 cursor-pointer ${featured ? "lg:col-span-2 lg:flex-row" : ""}`}
-    >
-      <div className="h-[2px] w-full origin-left scale-x-0 bg-gradient-to-r from-primary via-accent to-primary transition-transform duration-500 group-hover:scale-x-100" />
-      <div className={`relative overflow-hidden bg-secondary ${featured ? "lg:w-1/2" : ""}`}>
-        {photo ? (
-          <img src={photo} alt={event.title} loading="lazy" className={`w-full object-cover md:grayscale md:group-hover:grayscale-0 transition-all duration-700 group-hover:scale-105 ${featured ? "h-64 lg:h-full" : "h-52"}`} />
+    <div className="rlt-tickets grid gap-2 [overflow-wrap:anywhere]">
+      {tickets.map((ticket, index) => {
+        const available = !ticket.sold_out && ticket.url;
+        const price = Number(ticket.price_aud);
+        const label = (
+          <span className="min-w-0 text-left">
+            <span className="block font-bold">{ticket.name || "Ticket"}</span>
+            {Number.isFinite(price) && price > 0 && <span className="block text-sm font-medium">AUD ${price.toFixed(2)}</span>}
+            {ticket.note && <span className="mt-1 block text-xs font-normal">{ticket.note}</span>}
+          </span>
+        );
+        return available ? (
+          <a key={index} onClick={lightImpact} href={ticket.url} target="_blank" rel="noreferrer" className="week-link gold" style={{ justifyContent: "space-between" }}>
+            {label}
+            <span className="flex shrink-0 items-center gap-1">Buy <ArrowUpRight size={16} /></span>
+          </a>
         ) : (
-          <div className={`flex items-center justify-center ${featured ? "h-64 lg:h-full" : "h-52"}`}><CalendarDays className="h-10 w-10 text-muted-foreground" /></div>
-        )}
-        {event.is_coming_soon && (
-          <span className="absolute left-0 top-0 bg-primary px-3 py-1 text-[10px] font-bold uppercase tracking-[0.2em] text-primary-foreground">Coming soon</span>
-        )}
-      </div>
-      <div className={`flex flex-1 flex-col p-6 ${featured ? "lg:w-1/2 lg:p-8" : ""}`}>
-        <h3 className="font-display text-3xl uppercase leading-none text-foreground md:text-4xl">{event.title}</h3>
-        <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs font-bold uppercase tracking-[0.2em] text-primary">
-          {formatVegasDate(event.event_date) && <span className="flex items-center gap-2"><CalendarDays className="h-4 w-4" /> {formatVegasDate(event.event_date)}</span>}
-          {formatVegasEventTime(event) && <span className="flex items-center gap-2"><Clock className="h-4 w-4" /> {formatVegasEventTime(event)}</span>}
-          {event.location && <span className="flex items-center gap-2 text-muted-foreground"><MapPin className="h-4 w-4" /> {event.location}</span>}
-        </div>
-        {event.address && <p className="mt-2 text-xs text-muted-foreground">{event.address}</p>}
-        {event.blurb && <p className="mt-4 flex-1 text-sm leading-6 text-muted-foreground">{event.blurb}</p>}
-        <EventTickets event={event} />
-      </div>
-    </motion.article>
+          <div key={index} className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-border px-4 py-3 text-sm text-muted-foreground">
+            {label}
+            <span className="shrink-0 font-semibold">{ticket.sold_out ? "Sold out" : "Coming soon"}</span>
+          </div>
+        );
+      })}
+      {showOfficial && (
+        <a onClick={lightImpact} href={event.ticket_url} target="_blank" rel="noreferrer" className={tickets.length ? "week-link" : "week-link gold"}>
+          <Ticket size={17} /> Tickets &amp; info <ArrowUpRight size={16} />
+        </a>
+      )}
+    </div>
   );
+}
+
+function EventCard({ event, featured, onOpen }) {
+  const photo = event.photo_urls?.[0];
+  const time = formatVegasEventTime(event);
+  const local = localKickoff(event.event_date);
+
+  return (
+    <article className={"week-panel event-pass group relative grid overflow-hidden " + (featured ? "lg:grid-cols-2" : "grid-rows-[auto_1fr]")}>
+      <div className={"event-art relative flex items-center justify-center overflow-hidden " + (featured ? "min-h-56 lg:min-h-80" : "min-h-52")}>
+        <CalendarDays aria-hidden size={48} className="text-accent/60" />
+        {photo && (
+          <img src={photo} alt="" loading="lazy" onError={hideBrokenImage} className="week-photo" />
+        )}
+        <span className="event-date">
+          <CalendarDays size={16} className="shrink-0" /> {formatVegasDate(event.event_date) || "Date to be announced"}
+        </span>
+      </div>
+      <div className="flex min-w-0 flex-col gap-4 p-5 sm:p-7">
+        <div>
+          {event.is_coming_soon && <p className="week-kicker mb-2">Coming soon</p>}
+          <h3 className="font-display text-3xl uppercase leading-tight text-foreground md:text-4xl">{event.title}</h3>
+        </div>
+        {(time || event.location || event.address) && (
+          <div className="grid gap-2 text-sm font-medium">
+            {time && (
+              <p className="flex items-start gap-2">
+                <Clock size={16} className="mt-0.5 shrink-0 text-primary" />
+                <span>
+                  {scheduleDate(event.event_date)?.allDay === false ? "Las Vegas · " : ""}{time}
+                  {local && <span className="block text-muted-foreground">Your time · {local}</span>}
+                </span>
+              </p>
+            )}
+            {(event.location || event.address) && (
+              <a onClick={lightImpact} className="relative z-10 flex w-fit items-start gap-2 hover:text-accent" href={"https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(event.address || event.location + ", Las Vegas, NV")} target="_blank" rel="noreferrer">
+                <MapPin size={16} className="mt-0.5 shrink-0 text-primary" />
+                <span>
+                  {event.location || event.address}
+                  {event.location && event.address && <span className="block text-muted-foreground">{event.address}</span>}
+                </span>
+                <ArrowUpRight size={15} className="shrink-0" /><span className="sr-only">View map</span>
+              </a>
+            )}
+          </div>
+        )}
+        {event.blurb && <p className="line-clamp-3 text-sm leading-6 text-muted-foreground">{event.blurb}</p>}
+        <div className="week-perforation mt-auto grid gap-2 pt-4">
+          <button type="button" className="event-open flex min-h-11 items-center justify-between gap-2 text-left text-sm font-bold text-foreground after:absolute after:inset-0 hover:text-accent" onClick={() => { lightImpact(); onOpen(event); }} aria-label={"View details for " + event.title}>
+            View event details <ArrowRight size={18} className="text-accent" />
+          </button>
+          <div className="relative z-10 empty:hidden"><EventTickets event={event} /></div>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function eventBody(event) {
+  const time = formatVegasEventTime(event);
+  const local = localKickoff(event.event_date);
+  return [
+    time && (scheduleDate(event.event_date)?.allDay === false ? "Las Vegas · " + time : time),
+    local && "Your time · " + local,
+    event.start_time !== time && scheduleDate(event.event_date)?.allDay === false && event.start_time,
+    [event.location, event.address].filter(Boolean).join(" · "),
+    event.blurb || "Further details to come.",
+  ].filter(Boolean).join("\n\n");
 }
 
 export default function EventsSection({ events, event }) {
   const [selectedCat, setSelectedCat] = useState("All");
   const [selectedEvent, setSelectedEvent] = useState(null);
+  const source = events?.length ? events : (event ? [event] : fallbackEvents);
+  const list = source.filter((item) => item && item.is_published !== false);
+  const options = categories.map((name) => ({
+    name,
+    items: name === "All" ? list : list.filter((item) => categoryFor(item) === name),
+  })).filter(({ items }) => items.length);
+  const current = options.find(({ name }) => name === selectedCat) || options[0] || { items: [] };
+  const active = list.find((item) => item === selectedEvent || (item.id && item.id === selectedEvent?.id));
 
-  const source = useMemo(() => {
-    return events?.length ? events : (event ? [event] : fallbackEvents);
-  }, [events, event]);
-
-  const categories = ["All", "Official Events", "Supporter Meetups", "Pool Parties"];
-
-  const list = useMemo(() => {
-    return source.filter((item) => item && item.is_published !== false);
-  }, [source]);
-
-  const filteredEvents = useMemo(() => {
-    return list.filter((item) => {
-      if (selectedCat === "All") return true;
-      const title = (item.title || "").toLowerCase();
-      const desc = (item.blurb || "").toLowerCase();
-
-      const isPool = title.includes("swim") || title.includes("pool") || desc.includes("pool");
-      const isMeetup = title.includes("meetup") || title.includes("drinks") || title.includes("party") || desc.includes("meetup");
-
-      if (selectedCat === "Pool Parties") return isPool;
-      if (selectedCat === "Supporter Meetups") return isMeetup && !isPool;
-      if (selectedCat === "Official Events") return !isPool && !isMeetup;
-      return true;
+  const saveEvent = () => {
+    if (!active) return;
+    downloadCalendar({
+      id: active.id, title: active.title, start: active.event_date, hours: 2,
+      location: [active.location, active.address].filter(Boolean).join(", "),
+      description: [active.start_time, active.blurb].filter(Boolean).join("\n"),
     });
-  }, [list, selectedCat]);
-
-  const handleCalendarDownload = (item) => {
-    if (!item) return;
-    const buildIcsDate = (dateStr, timeStr) => {
-      if (!dateStr) return null;
-      const d = new Date(timeStr ? `${dateStr}T${timeStr}` : dateStr);
-      if (Number.isNaN(d.getTime())) return null;
-      return d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-    };
-    const dtStart = buildIcsDate(item.event_date, item.start_time);
-    const dtEnd = dtStart
-      ? buildIcsDate(new Date(new Date(dtStart.length ? `${item.event_date}T${item.start_time || "00:00"}` : item.event_date).getTime() + 7200000).toISOString())
-      : null;
-    const icsContent = [
-      "BEGIN:VCALENDAR",
-      "VERSION:2.0",
-      "BEGIN:VEVENT",
-      `SUMMARY:${item.title} - NRL Vegas Takeover`,
-      `DESCRIPTION:${item.blurb || ""}`,
-      `LOCATION:${item.location || ""} - ${item.address || ""}`,
-      ...(dtStart ? [`DTSTART:${dtStart}`] : []),
-      ...(dtEnd ? [`DTEND:${dtEnd}`] : []),
-      "END:VEVENT",
-      "END:VCALENDAR"
-    ].join("\n");
-    
-    const blob = new Blob([icsContent], { type: "text/calendar;charset=utf-8" });
-    const link = document.createElement("a");
-    const url = URL.createObjectURL(blob);
-    link.href = url;
-    link.download = `${item.title.replace(/\s+/g, "_")}.ics`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
   };
-
-  const getTimezoneConversionText = (item) => {
-    if (!item) return "";
-    return `📅 Las Vegas time: ${formatVegasDate(item.event_date) || "TBD"} @ ${formatVegasEventTime(item) || "TBD"}
-
-📍 Venue Address: ${item.address || item.location || "Vegas Strip"}
-
-${item.blurb || ""}`;
-  };
-
-  if (list.length === 0) return null;
 
   return (
-    <section className="relative border-t border-border bg-secondary/80 px-5 py-24 md:px-8 md:py-32">
-      <div className="pointer-events-none absolute left-1/2 top-0 -translate-x-1/2 h-[400px] w-[600px] bg-primary/[0.03] blur-[120px]" />
+    <section className="rlt-week event-week">
       <div className="mx-auto max-w-7xl">
         <SectionHeader eyebrow="Events" title="What's on in Vegas">
-          From Stadium Swim to supporter meetups and Vegas events, here's where the takeover comes together.
+          Find supporter meetups, pool parties and match week events.
         </SectionHeader>
-
-        {/* Categories Tabs */}
-        <div className="flex border-b border-border/60 overflow-x-auto cmd-scrollbar bg-neutral-900/60 p-1 mb-8 max-w-xl">
-          {categories.map((cat) => {
-            const isActive = selectedCat === cat;
-            return (
+        {options.length > 2 && (
+          <div className="mb-6 flex flex-wrap gap-2" role="group" aria-label="Filter events">
+            {options.map(({ name, items }) => (
               <button
-                key={cat}
+                key={name}
                 type="button"
-                onClick={() => setSelectedCat(cat)}
-                className={`relative flex items-center justify-center px-4 py-2.5 text-[10px] font-bold uppercase tracking-wider transition-colors duration-200 shrink-0 select-none cursor-pointer ${
-                  isActive ? "text-foreground font-extrabold" : "text-muted-foreground hover:text-foreground"
-                }`}
+                aria-pressed={current.name === name}
+                onClick={() => { if (current.name !== name) selectionChanged(); setSelectedCat(name); }}
+                className={current.name === name ? "week-link gold" : "week-link"}
               >
-                <span>{cat}</span>
-                {isActive && (
-                  <motion.div
-                    layoutId="events-active-tab-glow"
-                    className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary"
-                    style={{ boxShadow: "0 0 10px hsl(var(--primary)/0.6)" }}
-                  />
-                )}
+                {name} <span className="tabular-nums opacity-80">{items.length}</span>
               </button>
+            ))}
+          </div>
+        )}
+        {!list.length && <p className="week-panel p-5 text-sm text-muted-foreground">Check back for new event announcements.</p>}
+        <p className="sr-only" role="status">{current.items.length} events shown</p>
+        <div className="grid gap-6 lg:grid-cols-2">
+          {current.items.map((item, index) => {
+            const featured = index === 0 && current.items.length % 2 === 1;
+            return (
+              <div key={item.id || item.title + index} className={featured ? "min-w-0 lg:col-span-2" : "grid min-w-0"}>
+                <EventCard event={item} featured={featured} onOpen={setSelectedEvent} />
+              </div>
             );
           })}
         </div>
-
-        {/* Events Grid */}
-        <div className={`grid gap-6 ${filteredEvents.length === 1 ? "max-w-2xl mx-auto" : "lg:grid-cols-2"}`}>
-          {filteredEvents.map((item, index) => (
-            <EventCard 
-              key={item.id || index} 
-              event={item} 
-              featured={false} 
-              index={index} 
-              onClick={setSelectedEvent}
-            />
-          ))}
-        </div>
-
-        {filteredEvents.length === 0 && (
-          <div className="border border-dashed border-border/50 py-16 text-center">
-            <p className="text-xs font-mono text-muted-foreground uppercase tracking-widest">No events listed in this category yet.</p>
-          </div>
-        )}
       </div>
-
       <PublicDetailSheet
-        isOpen={!!selectedEvent}
+        isOpen={!!active}
         onClose={() => setSelectedEvent(null)}
-        title={selectedEvent?.title}
+        title={active?.title}
         category="Event"
-        date={selectedEvent ? formatVegasDate(selectedEvent.event_date) : undefined}
-        author="Vegas Coordinator"
-        image={selectedEvent?.photo_urls?.[0]}
-        body={selectedEvent ? getTimezoneConversionText(selectedEvent) : undefined}
-        extraContent={<EventDetailTickets event={selectedEvent} />}
-        ctaLabel="Add to Calendar (ICS)"
-        onCtaClick={() => handleCalendarDownload(selectedEvent)}
+        date={active ? formatVegasDate(active.event_date) : undefined}
+        image={active?.photo_urls?.[0]}
+        body={active ? eventBody(active) : undefined}
+        extraContent={active && <EventTickets event={active} detail />}
+        ctaLabel={scheduleDate(active?.event_date) ? "Add to calendar (.ics)" : undefined}
+        onCtaClick={saveEvent}
       />
     </section>
   );

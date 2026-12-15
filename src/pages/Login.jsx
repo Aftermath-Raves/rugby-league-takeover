@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { LogIn, Mail, Lock, Loader2, Eye, EyeOff, AlertCircle } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
+import { successImpact, errorImpact } from "@/lib/native/haptics";
 import AuthLayout from "@/components/AuthLayout";
 import GoogleIcon from "@/components/GoogleIcon";
 import { canUseGoogleOAuth } from "@/lib/native/auth-guards";
@@ -18,14 +19,14 @@ const containerVariants = {
   show: {
     opacity: 1,
     transition: {
-      staggerChildren: 0.07,
-      delayChildren: 0.1,
+      staggerChildren: 0.04,
+      delayChildren: 0.02,
     }
   }
 };
 
 const itemVariants = {
-  hidden: { opacity: 0, y: 15 },
+  hidden: { opacity: 0, y: 7 },
   show: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 260, damping: 20 } }
 };
 
@@ -52,8 +53,10 @@ export default function Login() {
         base44.auth.setToken(result.access_token);
       }
       await checkUserAuth();
+      successImpact();
       window.location.assign(nextUrl);
     } catch (err) {
+      errorImpact();
       setError(err.message || "Invalid email or password");
       // A fan who never clicked the confirmation link hits a dead end here —
       // the raw "Email not confirmed" with no way forward. Offer a resend.
@@ -67,8 +70,10 @@ export default function Login() {
     setResendState("sending");
     try {
       await base44.auth.resendOtp(email);
+      successImpact();
       setResendState("sent");
     } catch {
+      errorImpact();
       setResendState("error");
     }
   };
@@ -82,7 +87,7 @@ export default function Login() {
     <AuthLayout
       icon={LogIn}
       title="Welcome back"
-      subtitle="Log in to your account"
+      subtitle="Log in for your member card, orders and fan activity."
       footer={
         <p className="text-center text-sm text-muted-foreground mt-6">
           Don't have an account?{" "}
@@ -122,7 +127,7 @@ export default function Login() {
                 <div className="w-full border-t border-border/80" />
               </div>
               <div className="relative flex justify-center text-[10px] uppercase tracking-widest font-bold">
-                <span className="bg-card px-4 text-muted-foreground">or email login</span>
+                <span className="bg-card px-4 text-muted-foreground">or use your email</span>
               </div>
             </motion.div>
           </>
@@ -132,6 +137,7 @@ export default function Login() {
         <AnimatePresence mode="wait">
           {error && (
             <motion.div 
+              role="alert"
               initial={{ opacity: 0, scale: 0.95, y: -10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: -10 }}
@@ -175,7 +181,7 @@ export default function Login() {
                 autoFocus
                 placeholder="you@example.com"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => { setEmail(e.target.value); setNeedsConfirm(false); setResendState("idle"); setError(""); }}
                 className="pl-10 h-12 rounded-none bg-background/30 border-border focus-visible:ring-primary focus-visible:border-primary/50 text-foreground"
                 required
               />
@@ -198,13 +204,13 @@ export default function Login() {
                 placeholder="••••••••"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="pl-10 pr-10 h-12 rounded-none bg-background/30 border-border focus-visible:ring-primary focus-visible:border-primary/50 text-foreground"
+                className="pl-10 pr-12 h-12 rounded-none bg-background/30 border-border focus-visible:ring-primary focus-visible:border-primary/50 text-foreground"
                 required
               />
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors p-1"
+                className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground"
                 aria-label={showPassword ? "Hide password" : "Show password"}
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}

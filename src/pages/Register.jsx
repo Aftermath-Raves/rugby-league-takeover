@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { UserPlus, Mail, Lock, Loader2, Eye, EyeOff, CheckCircle2, AlertCircle } from "lucide-react";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { AnimatePresence, motion } from "framer-motion";
+import { successImpact, errorImpact } from "@/lib/native/haptics";
 import AuthLayout from "@/components/AuthLayout";
 import GoogleIcon from "@/components/GoogleIcon";
 import { canUseGoogleOAuth } from "@/lib/native/auth-guards";
@@ -20,14 +21,14 @@ const containerVariants = {
   show: {
     opacity: 1,
     transition: {
-      staggerChildren: 0.07,
-      delayChildren: 0.1,
+      staggerChildren: 0.04,
+      delayChildren: 0.02,
     }
   }
 };
 
 const itemVariants = {
-  hidden: { opacity: 0, y: 15 },
+  hidden: { opacity: 0, y: 7 },
   show: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 260, damping: 20 } }
 };
 
@@ -42,6 +43,7 @@ export default function Register() {
   const [loading, setLoading] = useState(false);
   const [showOtp, setShowOtp] = useState(false);
   const [existingAccount, setExistingAccount] = useState(false);
+  const [resending, setResending] = useState(false);
   const [otpCode, setOtpCode] = useState("");
   const [searchParams] = useSearchParams();
   const requestedNext = searchParams.get("next");
@@ -70,8 +72,15 @@ export default function Register() {
         setExistingAccount(true);
         return;
       }
+      setPassword("");
+      setConfirmPassword("");
+      setShowPassword(false);
+      setShowConfirmPassword(false);
+      successImpact();
       setShowOtp(true);
+      window.scrollTo({ top: 0, behavior: "instant" });
     } catch (err) {
+      errorImpact();
       setError(err.message || "Registration failed");
     } finally {
       setLoading(false);
@@ -87,8 +96,10 @@ export default function Register() {
         base44.auth.setToken(result.access_token);
       }
       await checkUserAuth();
+      successImpact();
       window.location.assign(nextUrl);
     } catch (err) {
+      errorImpact();
       setError(err.message || "Invalid verification code");
     } finally {
       setLoading(false);
@@ -96,15 +107,21 @@ export default function Register() {
   };
 
   const handleResend = async () => {
+    setResending(true);
     setError("");
     try {
       await base44.auth.resendOtp(email);
+      successImpact();
+      setOtpCode("");
       toast({
         title: "Code sent",
         description: "Check your email for the new code.",
       });
     } catch (err) {
+      errorImpact();
       setError(err.message || "Failed to resend code");
+    } finally {
+      setResending(false);
     }
   };
 
@@ -149,6 +166,7 @@ export default function Register() {
           <AnimatePresence mode="wait">
             {error && (
               <motion.div 
+                role="alert"
                 initial={{ opacity: 0, y: -10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
@@ -165,16 +183,19 @@ export default function Register() {
               <InputOTP
                 maxLength={OTP_LENGTH}
                 value={otpCode}
-                onChange={setOtpCode}
+                aria-label="8-digit verification code"
+                inputMode="numeric"
+                pasteTransformer={(text) => text.replace(/\D/g, "")}
+                onChange={(value) => setOtpCode(value.replace(/\D/g, ""))}
                 autoFocus
                 autoComplete="one-time-code"
               >
-                <InputOTPGroup className="gap-1 sm:gap-2">
+                <InputOTPGroup className="supporter-code gap-1 sm:gap-2">
                   {Array.from({ length: OTP_LENGTH }, (_, idx) => (
                     <InputOTPSlot
                       key={idx}
                       index={idx}
-                      className="w-7 h-11 sm:w-11 sm:h-14 text-base sm:text-lg font-bold border border-border bg-background/40 hover:border-primary/50 focus:border-primary focus:ring-1 focus:ring-primary rounded-none transition-all duration-300"
+                      className="w-[clamp(1.45rem,7vw,2.35rem)] h-11 sm:h-14 text-base sm:text-lg font-bold border border-border bg-background/40 hover:border-primary/50 focus:border-primary focus:ring-1 focus:ring-primary rounded-none transition-all duration-300"
                     />
                   ))}
                 </InputOTPGroup>
@@ -187,7 +208,7 @@ export default function Register() {
             <Button
               className="w-full h-12 font-bold uppercase tracking-widest text-xs rounded-none bg-primary hover:bg-primary/95 text-primary-foreground shadow-[0_0_20px_rgba(249,115,22,0.25)] hover:shadow-[0_0_25px_rgba(249,115,22,0.45)] transition-all flex items-center justify-center gap-2"
               onClick={handleVerify}
-              disabled={loading || otpCode.length < OTP_LENGTH}
+              disabled={loading || resending || otpCode.length < OTP_LENGTH}
             >
               {loading ? (
                 <>
@@ -202,10 +223,18 @@ export default function Register() {
 
           <motion.p variants={itemVariants} className="text-center text-sm text-muted-foreground">
             Didn't receive the code?{" "}
-            <button onClick={handleResend} className="text-primary font-bold hover:underline transition-all">
-              Resend Code
+            <button disabled={loading || resending} onClick={handleResend} className="min-h-11 text-primary font-bold hover:underline transition-all">
+              {resending ? "Sending…" : "Resend code"}
             </button>
           </motion.p>
+          <button
+            type="button"
+            disabled={loading || resending}
+            className="min-h-11 w-full text-sm font-semibold underline underline-offset-4"
+            onClick={() => { setError(""); setOtpCode(""); setShowOtp(false); }}
+          >
+            Change email address
+          </button>
         </motion.div>
       </AuthLayout>
     );
@@ -215,7 +244,7 @@ export default function Register() {
     <AuthLayout
       icon={UserPlus}
       title="Create account"
-      subtitle="Sign up for Rugby League Takeover"
+      subtitle={googleAvailable ? "Sign up with Google or verify your email with an 8-digit code." : "We’ll send an 8-digit code to verify your email."}
       footer={
         <p className="text-center text-sm text-muted-foreground mt-6">
           Already have an account?{" "}
@@ -264,6 +293,7 @@ export default function Register() {
         <AnimatePresence mode="wait">
           {error && (
             <motion.div 
+              role="alert"
               initial={{ opacity: 0, scale: 0.95, y: -10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: -10 }}
@@ -298,7 +328,7 @@ export default function Register() {
                 autoFocus
                 placeholder="you@example.com"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => { setEmail(e.target.value); setExistingAccount(false); setError(""); }}
                 className="pl-10 h-12 rounded-none bg-background/30 border-border focus-visible:ring-primary focus-visible:border-primary/50 text-foreground"
                 required
               />
@@ -316,13 +346,13 @@ export default function Register() {
                 placeholder="••••••••"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="pl-10 pr-10 h-12 rounded-none bg-background/30 border-border focus-visible:ring-primary focus-visible:border-primary/50 text-foreground"
+                className="pl-10 pr-12 h-12 rounded-none bg-background/30 border-border focus-visible:ring-primary focus-visible:border-primary/50 text-foreground"
                 required
               />
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors p-1"
+                className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground"
                 aria-label={showPassword ? "Hide password" : "Show password"}
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -363,13 +393,13 @@ export default function Register() {
                 placeholder="••••••••"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                className="pl-10 pr-10 h-12 rounded-none bg-background/30 border-border focus-visible:ring-primary focus-visible:border-primary/50 text-foreground"
+                className="pl-10 pr-12 h-12 rounded-none bg-background/30 border-border focus-visible:ring-primary focus-visible:border-primary/50 text-foreground"
                 required
               />
               <button
                 type="button"
                 onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors p-1"
+                className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground"
                 aria-label={showConfirmPassword ? "Hide password" : "Show password"}
               >
                 {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}

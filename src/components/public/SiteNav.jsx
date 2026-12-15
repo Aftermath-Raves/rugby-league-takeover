@@ -1,28 +1,113 @@
 import React, { lazy, Suspense, useState, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Menu, X, User as UserIcon, ShieldCheck, LogOut, ShoppingBag } from "lucide-react";
+import { Menu, X, Search, ArrowUpRight, MapPin, Package, Ticket, Bookmark, Vibrate, Compass, Home, Newspaper, CalendarDays, Plane, MessageSquare, Images, CircleHelp, Users, Trophy, Repeat2, User as UserIcon, ShieldCheck, LogOut, ShoppingBag } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { useAuth } from "@/lib/AuthContext";
-import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { AnimatePresence, motion } from "framer-motion";
+import * as Dialog from "@radix-ui/react-dialog";
+import { motion, useReducedMotion } from "framer-motion";
+import { feedbackEnabled, setFeedbackEnabled, supportsFeedback, selectionChanged } from "@/lib/native/haptics";
+import "./navigation.css";
+import "./dock.css";
 import { jumpTo, scrollToAnchor } from "@/lib/scroll-to-anchor";
 import { sizedImage, LOGO_WIDTH } from "@/lib/storage-image";
 
 const logoUrl = "/icons/icon-192.png";
 const NotificationBell = lazy(() => import("@/components/NotificationBell"));
 
-const links = [
-  { label: "Home", href: "/" },
-  { label: "Latest News", href: "/news" },
-  { label: "Events", href: "/#events" },
-  { label: "Merch Shop", href: "/store" },
-  { label: "Travel Packages", href: "/#travel" },
-  { label: "About Us", href: "/#about" },
-  { label: "Fan Forum", href: "/forum" },
-  { label: "FAQs", href: "/faq" },
-  { label: "Gallery", href: "/gallery" }
+const mainLinks = [
+  { label: "Home", href: "/", icon: Home },
+  { label: "Events", href: "/#events", icon: CalendarDays },
+  { label: "Travel", href: "/#travel", icon: Plane },
+  { label: "Shop", href: "/store", icon: ShoppingBag },
+  { label: "Fan forum", href: "/forum", icon: MessageSquare },
+  { label: "News", href: "/news", icon: Newspaper },
 ];
+
+const exploreLinks = [
+  { label: "Match schedule", href: "/#matchups", icon: Trophy },
+  { label: "Gallery", href: "/gallery", icon: Images },
+  { label: "Swap board", href: "/swap", icon: Repeat2 },
+  { label: "FAQs", href: "/faq", icon: CircleHelp },
+  { label: "Shipping", href: "/shipping", icon: Package, terms: "delivery shop" },
+  { label: "About us", href: "/#about", icon: Users },
+];
+const links = [...mainLinks, ...exploreLinks];
+const shortcuts = [
+  { label: "Register interest", href: "/#travel-registration", icon: Ticket, terms: "travel tickets event" },
+  { label: "Find nearby fans", href: "/forum?view=tools&tool=seats", icon: MapPin, terms: "stadium seat map" },
+  { label: "Footy tipping", href: "/forum?view=tools", icon: Trophy },
+  { label: "Saved posts", href: "/forum?view=saved", icon: Bookmark, terms: "forum bookmarks" },
+  { label: "My orders", href: "/account?tab=orders", icon: Package, terms: "store shop merch" },
+  { label: "My registrations", href: "/account?tab=interest", icon: Ticket, terms: "travel events" },
+];
+const groups = [
+  ["Takeover", mainLinks],
+  ["Explore Vegas", exploreLinks],
+  ["Shortcuts", shortcuts],
+];
+
+function FeedbackSwitch() {
+  const [enabled, setEnabled] = useState(feedbackEnabled);
+  if (!supportsFeedback()) return null;
+  return (
+    <button className="rlt-feedback" type="button" role="switch" aria-checked={enabled}
+      onClick={() => { setFeedbackEnabled(!enabled); setEnabled(!enabled); if (!enabled) selectionChanged(); }}>
+      <Vibrate size={18} /> Haptics <span aria-hidden="true" />
+    </button>
+  );
+}
+
+function DestinationMenu({ linkProps }) {
+  const [query, setQuery] = useState("");
+  const destinations = useRef(null);
+  const words = query.toLowerCase().trim().split(/\s+/);
+  const matches = groups.map(([name, entries]) => [name, entries.filter(({ label, terms, href }) =>
+    words.every(word => [label, terms, href].join(" ").toLowerCase().includes(word)))])
+    .filter(([, entries]) => entries.length);
+
+  const move = (event) => {
+    if (!["ArrowDown", "ArrowUp", "Enter"].includes(event.key)) return;
+    const results = Array.from(destinations.current.querySelectorAll("a"));
+    if (!results.length) return;
+    const index = results.indexOf(event.target);
+    if (event.key === "Enter") {
+      if (event.target.tagName === "INPUT") {
+        event.preventDefault();
+        // The same keydown must not reach the window's cancel-on-key listener
+        // that the anchor jump installs when we activate this result.
+        event.stopPropagation();
+        results[0].click();
+      }
+      return;
+    }
+    event.preventDefault();
+    const next = index < 0 ? (event.key === "ArrowDown" ? 0 : results.length - 1)
+      : (index + (event.key === "ArrowDown" ? 1 : -1) + results.length) % results.length;
+    results[next].focus();
+  };
+
+  return (
+    <div className="rlt-search" onKeyDown={move}>
+      <label>
+        <Search size={20} />
+        <input type="search" aria-label="Search destinations" placeholder="Search pages, seats, orders…" autoComplete="off"
+          value={query} onChange={(event) => { setQuery(event.target.value); destinations.current.scrollTop = 0; }} />
+      </label>
+      <nav ref={destinations} aria-label="All destinations">
+        {matches.map(([name, entries]) => (
+          <section key={name}>
+            <h3>{name}</h3>
+            <div>{entries.map(({ href, label, icon: Icon }) => (
+              <Link key={href} {...linkProps(href)}><Icon size={18} />{label}<ArrowUpRight size={15} /></Link>
+            ))}</div>
+          </section>
+        ))}
+        {!matches.length && <p role="status" className="py-8 text-center">No matches. Try “events” or “seats”.</p>}
+      </nav>
+    </div>
+  );
+}
 
 const initials = (user) => {
   const source = user?.full_name || user?.email || "?";
@@ -32,6 +117,10 @@ const initials = (user) => {
 export default function SiteNav({ settings = {}, settingsLoading = false }) {
   const { isAuthenticated, isAdmin, user } = useAuth();
   const [open, setOpen] = useState(false);
+  const [preview, setPreview] = useState("");
+  const reduceMotion = useReducedMotion();
+  const returnFocus = useRef(null);
+  const exploreRef = useRef(null);
   const scrollYRef = useRef(0);
   const wasDrawerOpenRef = useRef(false);
   const [scrolled, setScrolled] = useState(false);
@@ -47,7 +136,13 @@ export default function SiteNav({ settings = {}, settingsLoading = false }) {
      robust against the home page's lazy-loaded sections reflowing mid-scroll
      (a plain smooth scrollIntoView lands on the wrong section — see the helper). */
   const scrollToHash = (href, e) => {
-    if (!href.startsWith("/#")) return; // not a hash link
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (href === "/" && location.pathname === "/") {
+      setActiveHash("");
+      requestAnimationFrame(() => jumpTo(0));
+      return;
+    }
+    if (!href.startsWith("/#")) return;
     e.preventDefault();
     const hash = href.substring(1); // e.g. "#events"
     setActiveHash(hash);
@@ -56,7 +151,7 @@ export default function SiteNav({ settings = {}, settingsLoading = false }) {
       // Land on home first; scrollToAnchor polls until the section mounts.
       navigateTo("/");
     }
-    scrollToAnchor(hash);
+    scrollToAnchor(hash, hash === "#travel-registration" ? { prescroll: "#travel" } : undefined);
   };
 
   useEffect(() => {
@@ -88,14 +183,13 @@ export default function SiteNav({ settings = {}, settingsLoading = false }) {
 
     const handleScrollSpy = () => {
       ticking = false;
-      const scrollPos = window.scrollY + 200; // offset
+      const scrollPos = 160;
       let active = "";
       for (const link of homeLinkAnchors) {
         const el = document.querySelector(link.hash);
         if (el) {
-          const top = el.offsetTop;
-          const height = el.offsetHeight;
-          if (scrollPos >= top && scrollPos < top + height) {
+          const { top, bottom } = el.getBoundingClientRect();
+          if (scrollPos >= top && scrollPos < bottom) {
             active = link.hash;
           }
         }
@@ -174,42 +268,39 @@ export default function SiteNav({ settings = {}, settingsLoading = false }) {
     return undefined;
   }, [open]);
 
-  // Close drawer on ESC key
   useEffect(() => {
-    if (!open) return;
-    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const shortcut = (event) => {
+      if (event.defaultPrevented || event.repeat || event.key.toLowerCase() !== "k" ||
+          !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      if (!open && (event.target.closest?.("input, textarea, select, [contenteditable]") ||
+          document.querySelector('[role="dialog"],[role="alertdialog"]'))) return;
+      event.preventDefault();
+      if (!open) returnFocus.current = document.activeElement;
+      setOpen(!open);
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
   }, [open]);
 
   const isLinkActive = (href) => {
-    if (href.startsWith("/#")) {
-      const hash = href.substring(1); // e.g. "#travel"
-      return location.pathname === "/" && (activeHash === hash || (location.hash === hash && !activeHash));
-    }
-    return location.pathname === href;
+    if (href.includes("?")) return location.pathname + location.search === href;
+    if (href.startsWith("/#")) return location.pathname === "/" && activeHash === href.slice(1);
+    return !shortcuts.some(({ href: path }) => path === location.pathname + location.search) &&
+      location.pathname === href && !(href === "/" && activeHash);
   };
 
-  const AccountArea = () => {
-    if (!isAuthenticated) {
-      return (
-        <div className="hidden items-center gap-2 md:flex">
-          <Button asChild variant="ghost" size="sm" className="rounded-none text-[10px] font-bold uppercase tracking-widest text-slate-300 hover:text-foreground hover:bg-transparent transition-all">
-            <Link to="/login">Log in</Link>
-          </Button>
-          <Button asChild size="sm" className="rounded-none bg-primary text-[10px] font-bold uppercase tracking-widest hover:bg-primary/95 text-white shadow-[0_0_12px_rgba(249,115,22,0.3)] hover:shadow-[0_0_18px_rgba(249,115,22,0.5)] transition-all">
-            <Link to="/register">Sign up</Link>
-          </Button>
-        </div>
-      );
-    }
-    return (
+  const accountArea = !isAuthenticated ? (
+    <div className="hidden items-center gap-3 md:flex">
+      <Link className="rlt-login" to="/login">Log in</Link>
+      <Link className="rlt-signup" to="/register">Sign up</Link>
+    </div>
+  ) : (
       <div className="hidden md:block">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button 
-              aria-label="Open account menu" 
-              className="group flex items-center gap-2 border border-border bg-secondary/40 px-2.5 py-1.5 transition-all duration-300 hover:border-primary hover:shadow-[0_0_12px_rgba(249,115,22,0.2)]"
+            <button
+              aria-label="Open account menu"
+              className="group flex items-center gap-2 rounded-xl border border-border bg-secondary/40 px-2.5 py-1.5 transition-all duration-300 hover:border-primary hover:shadow-[0_0_12px_rgba(249,115,22,0.2)]"
             >
               <div className="h-7 w-7 rounded-none border border-border/60 overflow-hidden flex items-center justify-center bg-muted transition-all duration-300 group-hover:border-primary/50 group-hover:scale-105 shrink-0">
                 {user?.avatar_url ? (
@@ -221,7 +312,7 @@ export default function SiteNav({ settings = {}, settingsLoading = false }) {
               <span className="hidden text-[10px] font-bold uppercase tracking-wider text-slate-300 group-hover:text-foreground transition-colors xl:inline">Account</span>
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56 rounded-none bg-background/95 border-border cmd-glass shadow-2xl p-1">
+          <DropdownMenuContent align="end" className="z-[250] w-56 rounded-xl bg-background/95 border-border cmd-glass shadow-2xl p-1">
             <DropdownMenuLabel className="truncate text-[10px] font-bold uppercase tracking-wider text-slate-300 px-3.5 py-3">
               {user?.full_name || user?.email}
             </DropdownMenuLabel>
@@ -245,24 +336,6 @@ export default function SiteNav({ settings = {}, settingsLoading = false }) {
         </DropdownMenu>
       </div>
     );
-  };
-
-  // Mobile menu slide animation presets
-  const drawerVariants = {
-    hidden: { opacity: 0 },
-    show: {
-      opacity: 1,
-      transition: {
-        staggerChildren: 0.04,
-        delayChildren: 0.05
-      }
-    }
-  };
-
-  const itemVariants = {
-    hidden: { x: 12, opacity: 0 },
-    show: { x: 0, opacity: 1, transition: { type: "tween", ease: "easeOut", duration: 0.18 } }
-  };
 
   const prefetchRoute = (href) => {
     try {
@@ -276,296 +349,111 @@ export default function SiteNav({ settings = {}, settingsLoading = false }) {
     } catch {}
   };
 
+  const linkProps = (href) => ({
+    to: href,
+    "aria-current": isLinkActive(href) ? "page" : undefined,
+    onClick: (event) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      selectionChanged();
+      scrollToHash(href, event);
+      setOpen(false);
+    },
+    onMouseEnter: () => prefetchRoute(href),
+    onTouchStart: () => prefetchRoute(href),
+  });
+
+  const highlighted = preview || mainLinks.find(({ href }) => isLinkActive(href) ||
+    (href !== "/" && location.pathname === href))?.href || "explore";
+  const highlight = (key) => highlighted === key && (
+    <motion.span className="rlt-nav-glide" aria-hidden="true" layoutId="header-glide"
+      transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 440, damping: 36 }} />
+  );
+
   return (
-    <header className={`fixed top-0 left-0 right-0 z-[200] w-full pointer-events-none transition-all duration-500 pt-[env(safe-area-inset-top,0px)] ${scrolled ? "bg-background/85 backdrop-blur-xl" : ""}`}>
-      <div 
-        className={`pointer-events-auto mx-auto flex items-center justify-between transition-[background-color,border-color,box-shadow,padding] duration-300 ${
-          scrolled
-            ? "max-w-[88rem] border-b border-primary/30 bg-background/85 backdrop-blur-xl shadow-[0_4px_30px_rgba(3,5,18,0.4)] h-16 px-5 md:px-8"
-            : "max-w-[88rem] border-b border-border/10 bg-background/20 backdrop-blur-md h-20 px-5 md:px-8"
-        }`}
-      >
-        <Link
-          to="/"
-          className="group relative z-10 block shrink-0 overflow-hidden transition-transform duration-300 hover:scale-105"
-        >
-          {logo ? (
-            <img
-              src={logo}
-              alt="Rugby League Takeover Las Vegas"
-              decoding="async"
-              fetchPriority="high"
-              className="h-12 w-12 shrink-0 object-contain md:h-14 md:w-14"
-            />
-          ) : (
-            <div className="h-12 w-12 shrink-0 md:h-14 md:w-14" aria-hidden="true" />
-          )}
-          {/* Glass glare sweep overlay */}
-          <div className="absolute inset-0 w-1/2 h-full bg-gradient-to-r from-transparent via-white/30 to-transparent skew-x-[-25deg] -translate-x-[150%] transition-transform duration-1000 group-hover:translate-x-[250%] pointer-events-none" />
+    <header className={`rlt-header fixed top-0 left-0 right-0 z-[200] ${scrolled ? "is-scrolled" : ""}`}>
+      <div className="rlt-header-inner">
+        <Link className="rlt-wordmark" to="/" onClick={(event) => scrollToHash("/", event)} aria-label="Rugby League Takeover home">
+          {logo && <img src={logo} alt="" decoding="async" fetchPriority="high"
+            onError={(e) => { if (e.currentTarget.getAttribute("src") !== logoUrl) e.currentTarget.src = logoUrl; }} />}
+          <span>Rugby League <b>Takeover</b></span>
         </Link>
-        
-        {/* Desktop Nav links with HUD bracket hover and glowing indicator */}
-        <nav className="hidden items-center gap-1.5 xl:gap-3 2xl:gap-5 xl:flex" aria-label="Site navigation">
-          {links.map((link) => {
-            const active = isLinkActive(link.href);
-            return (
-              <Link 
-                key={link.href} 
-                to={link.href} 
-                onClick={(e) => scrollToHash(link.href, e)}
-                onMouseEnter={() => prefetchRoute(link.href)}
-                onTouchStart={() => prefetchRoute(link.href)}
-                className={`group relative py-2 font-display text-[10px] xl:text-[10px] 2xl:text-[10.5px] font-bold uppercase tracking-[0.12em] xl:tracking-[0.2em] whitespace-nowrap transition-all duration-300 ${
-                  active ? "text-primary" : "text-slate-300 hover:text-foreground"
-                }`}
-              >
-                <span className="relative z-10 flex items-center">
-                  <span className="opacity-0 -translate-x-1 text-primary transition-all duration-300 group-hover:opacity-100 group-hover:translate-x-0 mr-1 text-[10px] font-mono">[</span>
-                  {link.label}
-                  <span className="opacity-0 translate-x-1 text-primary transition-all duration-300 group-hover:opacity-100 group-hover:translate-x-0 ml-1 text-[10px] font-mono">]</span>
-                </span>
-                {active ? (
-                  <motion.span 
-                    layoutId="activeNavLine"
-                    className="absolute bottom-[-2px] left-0 right-0 h-[2.5px] bg-gradient-to-r from-primary via-accent to-primary pointer-events-none shadow-[0_0_12px_rgba(249,115,22,0.8)]"
-                    transition={{ type: "spring", stiffness: 350, damping: 25 }}
-                  />
-                ) : (
-                  <span className="absolute bottom-[-2px] left-0 right-0 h-[1.5px] w-0 bg-primary/40 transition-all duration-300 group-hover:w-full" />
-                )}
-              </Link>
-            );
-          })}
+        <nav className="rlt-main-links hidden xl:flex" aria-label="Site navigation"
+          onPointerLeave={() => setPreview("")} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setPreview(""); }}>
+          {mainLinks.map(({ href, label, icon: Icon }) => (
+            <Link key={href} {...linkProps(href)} onPointerEnter={event => { if (event.pointerType === "mouse") setPreview(href); }} onFocus={event => { if (event.currentTarget.matches(":focus-visible")) setPreview(href); }}>
+              {highlight(href)}<Icon size={17} />{label}
+            </Link>
+          ))}
+          <button className="rlt-explore" ref={exploreRef} type="button" aria-haspopup="dialog" aria-expanded={open}
+            aria-keyshortcuts="Control+k Meta+k" onPointerEnter={event => { if (event.pointerType === "mouse") setPreview("explore"); }} onFocus={event => { if (event.currentTarget.matches(":focus-visible")) setPreview("explore"); }}
+            onClick={() => { returnFocus.current = exploreRef.current; selectionChanged(); setOpen(true); }}>
+            {highlight("explore")}<Search size={17} /> Explore <kbd>{navigator.platform?.includes("Mac") ? "⌘K" : "Ctrl K"}</kbd>
+          </button>
         </nav>
-        
-        <div className="flex shrink-0 items-center gap-3">
-          {isAdmin && (
-            <Button asChild variant="outline" size="sm" className="hidden rounded-none text-[10px] font-bold uppercase tracking-wider md:inline-flex bg-secondary/40 border-primary/30 text-emerald-400 hover:border-emerald-500 hover:bg-emerald-500/10 shadow-[0_0_10px_rgba(16,185,129,0.05)] hover:shadow-[0_0_15px_rgba(16,185,129,0.2)] transition-all duration-300">
-              <Link to="/admin" className="flex items-center">
-                <span className="relative mr-2 flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                </span>
-                Admin
-              </Link>
-            </Button>
-          )}
-          
+
+        <div className="rlt-header-actions" onClick={event => { if (event.target.closest("a,button") && event.currentTarget.contains(event.target)) selectionChanged(); }}>
+          {isAdmin && <Link className="rlt-control hidden md:flex" to="/admin" aria-label="Admin dashboard" title="Admin dashboard"><ShieldCheck size={20} className="text-emerald-300" /></Link>}
+          <div id="rlt-film-control" className="empty:hidden" />
           {isAuthenticated && (
-            <Suspense fallback={<div className="h-11 w-11 border border-border bg-secondary/30" aria-hidden="true" />}>
+            <Suspense fallback={<div className="h-11 w-11" aria-hidden="true" />}>
               <NotificationBell />
             </Suspense>
           )}
- 
-          {/* Cart Status Badge */}
-          <Link 
-            to="/store" 
-            className={`relative flex h-11 w-11 items-center justify-center border cursor-pointer transition-all duration-300 bg-secondary/40 ${
-              cartCount > 0 
-                ? "border-primary/50 text-primary shadow-[0_0_10px_rgba(249,115,22,0.15)] animate-pulse" 
-                : "border-border text-slate-300 hover:border-primary hover:text-foreground hover:shadow-[0_0_10px_rgba(249,115,22,0.15)]"
-            }`}
-            aria-label="View shopping cart"
-          >
-            <ShoppingBag className="h-4 w-4" />
-            <AnimatePresence>
-              {cartCount > 0 && (
-                <motion.span 
-                  key={cartCount}
-                  initial={{ scale: 0, y: -4 }}
-                  animate={{ scale: 1, y: 0 }}
-                  exit={{ scale: 0, y: -4 }}
-                  transition={{ type: "spring", stiffness: 450, damping: 15 }}
-                  className="absolute -right-1 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center bg-primary px-1 text-[10px] font-bold text-white rounded-none shadow-[0_0_10px_hsl(var(--primary))]"
-                >
-                  {cartCount}
-                </motion.span>
-              )}
-            </AnimatePresence>
+          <Link to="/store?cart=open" className="rlt-control relative flex" aria-label="View shopping cart">
+            <ShoppingBag size={19} />
+            {cartCount > 0 && <span className="rlt-cart-count">{cartCount > 99 ? "99+" : cartCount}</span>}
           </Link>
-
-          {/* Mobile User Avatar */}
-          {isAuthenticated && (
-            <Link 
-              to="/account"
-              className="md:hidden flex h-11 w-11 items-center justify-center border border-border bg-secondary/40 transition-all duration-300 hover:border-primary hover:shadow-[0_0_10px_rgba(249,115,22,0.15)] overflow-hidden shrink-0"
-              aria-label="Go to my account"
-            >
-              {user?.avatar_url ? (
-                <img src={user.avatar_url} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
-              ) : (
-                <span className="text-[10px] font-mono font-bold text-primary">{initials(user)}</span>
-              )}
-            </Link>
-          )}
- 
-          <AccountArea />
-          
-          <Button 
-            variant="ghost" 
-            size="icon" 
-            className="xl:hidden border border-border rounded-none h-11 w-11 cursor-pointer bg-secondary/40 text-slate-300 hover:text-foreground hover:border-primary transition-all duration-300"
-            onClick={() => setOpen(!open)}
-            aria-label={open ? "Close menu" : "Open menu"}
-          >
-            {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </Button>
+          {accountArea}
+          <Dialog.Root open={open} onOpenChange={setOpen}>
+            <Dialog.Trigger className="rlt-control rlt-menu-trigger flex xl:hidden" aria-label="Open menu"><Menu size={22} /></Dialog.Trigger>
+            <Dialog.Portal>
+              <Dialog.Overlay className="rlt-menu-backdrop fixed inset-0 z-[240] bg-black/70" />
+              <Dialog.Content className="rlt-menu" aria-describedby={undefined}
+                onOpenAutoFocus={event => {
+                  event.preventDefault();
+                  event.currentTarget.querySelector(window.matchMedia("(pointer: fine)").matches ? "input" : "button").focus();
+                }}
+                onCloseAutoFocus={event => {
+                  if (returnFocus.current?.isConnected && returnFocus.current !== document.body) {
+                    event.preventDefault();
+                    returnFocus.current.focus({ preventScroll: true });
+                  }
+                  returnFocus.current = null;
+                  setPreview("");
+                }}>
+                <div className="flex items-center justify-between">
+                  <Dialog.Title className="rlt-menu-title"><Compass size={26} /> Explore Takeover</Dialog.Title>
+                  <Dialog.Close className="rlt-control flex" aria-label="Close menu"><X size={20} /></Dialog.Close>
+                </div>
+                <div className="rlt-menu-account">
+                  {isAuthenticated ? (
+                    <>
+                      <Link {...linkProps("/account")} className="flex items-center gap-2 truncate font-semibold">
+                        <UserIcon className="text-accent" size={18} />
+                        <span className="truncate">{user?.full_name || "My account"}</span>
+                      </Link>
+                      {isAdmin && <Link {...linkProps("/admin")} className="text-emerald-300">Admin</Link>}
+                    </>
+                  ) : (
+                    <>
+                      <Link className="rlt-login" {...linkProps("/login")}>Log in</Link>
+                      <Link className="rlt-signup" {...linkProps("/register")}>Sign up</Link>
+                    </>
+                  )}
+                </div>
+                <DestinationMenu linkProps={linkProps} />
+                <div className="rlt-menu-bottom">
+                  <FeedbackSwitch />
+                {isAuthenticated && (
+                  <button className="flex min-h-11 items-center gap-2 text-sm font-semibold text-red-300"
+                    onClick={() => { setOpen(false); base44.auth.logout("/"); }}><LogOut size={16} /> Log out</button>
+                )}
+                </div>
+              </Dialog.Content>
+            </Dialog.Portal>
+          </Dialog.Root>
         </div>
       </div>
- 
-      {/* Mobile Nav Slide Drawer */}
-      <AnimatePresence>
-        {open && (
-          <>
-            {/* Dark high-contrast backdrop */}
-            <motion.div 
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2, ease: "linear" }}
-              style={{ willChange: "opacity" }}
-              onClick={() => setOpen(false)}
-              role="button"
-              aria-label="Close menu"
-              className="fixed inset-0 z-[210] bg-black/80 xl:hidden pointer-events-auto"
-            />
- 
-            <motion.nav 
-              role="dialog"
-              aria-modal="true"
-              aria-label="Navigation menu"
-              initial={{ x: "100%" }}
-              animate={{ x: 0 }}
-              exit={{ x: "100%" }}
-              transition={{ type: "tween", ease: [0.16, 1, 0.3, 1], duration: 0.28 }}
-              style={{ willChange: "transform" }}
-              className="fixed bottom-0 right-0 top-0 z-[220] flex w-72 max-w-[86vw] flex-col justify-between overflow-y-auto overscroll-contain border-l border-border bg-[#030712] px-6 py-6 pb-safe pt-safe shadow-2xl pointer-events-auto xl:hidden"
-            >
-              {/* Technical Grid background decoration */}
-              <div 
-                className="absolute inset-0 cmd-grid-bg opacity-10 pointer-events-none" 
-                style={{ animation: "none" }}
-              />
-              
-              <div className="relative z-10">
-                {/* Drawer Header */}
-                <div className="flex items-center justify-between border-b border-border/60 pb-4 mb-6">
-                  <div className="flex flex-col">
-                    <span className="text-[10px] font-mono font-bold tracking-widest text-primary uppercase">Console Menu</span>
-                    <span className="text-[10px] font-mono text-slate-400 uppercase">SYSTEM // LIVE</span>
-                  </div>
-                  <button 
-                    onClick={() => setOpen(false)} 
-                    className="flex h-11 w-11 items-center justify-center border border-border text-slate-300 transition-all duration-300 hover:border-primary hover:text-foreground"
-                    aria-label="Close menu"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
- 
-                {/* Staggered Navigation links */}
-                <motion.div 
-                  variants={drawerVariants}
-                  initial="hidden"
-                  animate="show"
-                  className="flex flex-col gap-4"
-                >
-                  {links.map((link) => {
-                    const active = isLinkActive(link.href);
-                    return (
-                      <motion.div key={link.href} variants={itemVariants}>
-                        <Link 
-                          to={link.href} 
-                          onClick={(e) => { scrollToHash(link.href, e); setOpen(false); }} 
-                          onMouseEnter={() => prefetchRoute(link.href)}
-                          onTouchStart={() => prefetchRoute(link.href)}
-                          className={`group relative flex items-center py-3 min-h-[44px] font-display text-xl uppercase tracking-wider cursor-pointer transition-all ${
-                            active ? "text-primary font-bold" : "text-foreground hover:text-primary"
-                          }`}
-                        >
-                          <span className="relative z-10 flex items-center">
-                            {active && <span className="mr-2 h-1.5 w-1.5 bg-primary rounded-none shadow-[0_0_8px_rgba(249,115,22,0.8)]" />}
-                            {link.label}
-                          </span>
-                        </Link>
-                      </motion.div>
-                    );
-                  })}
-                  
-                  <motion.div variants={itemVariants} className="mt-4 border-t border-border/60 pt-4 flex flex-col gap-4">
-                    {isAuthenticated ? (
-                      <>
-                        <Link 
-                          to="/account" 
-                          onClick={() => setOpen(false)} 
-                          className="font-display text-lg uppercase tracking-wider text-foreground hover:text-primary transition-all flex items-center gap-3.5 border border-border/40 bg-secondary/20 p-3 hover:border-primary/50 relative overflow-hidden group"
-                        >
-                          {/* Radial neon glow background on hover */}
-                          <div className="absolute inset-0 bg-gradient-to-r from-primary/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none" />
-                          <div className="h-10 w-10 rounded-none border border-border/80 overflow-hidden flex items-center justify-center bg-neutral-900 text-[11px] font-mono font-bold text-primary shrink-0 relative shadow-[0_0_12px_rgba(249,115,22,0.1)] group-hover:border-primary transition-all">
-                            {user?.avatar_url ? (
-                              <img src={user.avatar_url} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
-                            ) : (
-                              initials(user)
-                            )}
-                          </div>
-                          <div className="flex flex-col min-w-0">
-                            <span className="font-bold text-sm tracking-wide text-foreground truncate">{user?.full_name || "My Account"}</span>
-                            <span className="text-[10px] font-mono text-slate-300 uppercase tracking-widest truncate">{user?.email}</span>
-                          </div>
-                        </Link>
-                        {isAdmin && (
-                          <Link 
-                            to="/admin" 
-                            onClick={() => setOpen(false)} 
-                            className="font-display text-xl uppercase tracking-wider text-emerald-400 hover:text-emerald-300 transition-all flex items-center"
-                          >
-                            <span className="relative mr-2 flex h-2 w-2">
-                              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                            </span>
-                            Admin Panel
-                          </Link>
-                        )}
-                        <button 
-                          onClick={() => { setOpen(false); base44.auth.logout("/"); }} 
-                          className="text-left font-display text-xl uppercase tracking-wider text-destructive flex items-center hover:text-destructive/80 cursor-pointer transition-all"
-                        >
-                          Log out
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <Link 
-                          to="/login" 
-                          onClick={() => setOpen(false)} 
-                          className="font-display text-xl uppercase tracking-wider text-foreground hover:text-primary cursor-pointer transition-all"
-                        >
-                          Log in
-                        </Link>
-                        <Link 
-                          to="/register" 
-                          onClick={() => setOpen(false)} 
-                          className="font-display text-xl uppercase tracking-wider text-primary hover:text-primary/80 cursor-pointer transition-all"
-                        >
-                          Sign up
-                        </Link>
-                      </>
-                    )}
-                  </motion.div>
-                </motion.div>
-              </div>
-
-              {/* Drawer Footer info */}
-              <div className="relative z-10 border-t border-border/40 pt-4 mt-6 text-center">
-                <p className="text-[10px] font-mono text-slate-400 font-bold uppercase tracking-widest">
-                  RLT Vegas // Takeover 2026
-                </p>
-              </div>
-            </motion.nav>
-          </>
-        )}
-      </AnimatePresence>
     </header>
   );
 }

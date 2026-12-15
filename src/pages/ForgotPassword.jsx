@@ -29,8 +29,8 @@ export default function ForgotPassword() {
   return (
     <AuthLayout
       icon={Mail}
-      title="Reset password"
-      subtitle="We'll send you a link to reset it"
+      title={sent ? "Check your inbox" : "Reset password"}
+      subtitle={sent ? null : "Enter the email address you use to log in."}
       footer={
         <p className="text-center text-sm text-muted-foreground mt-6">
           <Link to="/login" className="text-primary font-bold hover:underline transition-colors inline-flex items-center gap-1.5">
@@ -44,6 +44,7 @@ export default function ForgotPassword() {
         <motion.div
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
+          role="status"
           className="text-center space-y-4"
         >
           <div className="mx-auto inline-flex p-3 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-none shadow-sm mb-2">
@@ -55,6 +56,9 @@ export default function ForgotPassword() {
           <p className="text-xs text-muted-foreground">
             Make sure to check your spam folder if it doesn't arrive in a few minutes.
           </p>
+          <button type="button" onClick={() => setSent(false)} className="min-h-11 text-sm font-semibold text-primary underline underline-offset-4">
+            Try another email address
+          </button>
         </motion.div>
       ) : (
         <motion.form 

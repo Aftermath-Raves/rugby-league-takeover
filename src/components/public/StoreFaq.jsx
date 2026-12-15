@@ -1,6 +1,7 @@
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { HelpCircle } from "lucide-react";
+import { selectionChanged } from "@/lib/native/haptics";
 import { base44 } from "@/api/base44Client";
 import { appParams } from "@/lib/app-params";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
@@ -20,16 +21,22 @@ export default function StoreFaq() {
   if (visible.length === 0) return null;
 
   return (
-    <section className="mx-auto mt-16 max-w-3xl border-t border-border px-1 pt-12">
-      <div className="flex items-center gap-3">
-        <HelpCircle className="h-6 w-6 text-primary" />
-        <h2 className="font-display text-3xl uppercase tracking-wide text-foreground md:text-4xl">FAQs</h2>
+    <section className="gear-faq grid gap-4 md:grid-cols-[1fr_2fr] md:gap-10" aria-labelledby="gear-help">
+      <div>
+        <h2 id="gear-help" className="flex items-center gap-2 font-display text-2xl uppercase">
+          <HelpCircle className="h-5 w-5 text-accent" /> Store FAQs
+        </h2>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">Questions about ordering, sizing or delivery?</p>
       </div>
-      <p className="mt-2 text-sm text-muted-foreground">Returns, shipping, sizing and everything else about the merch.</p>
-      <Accordion type="single" collapsible className="mt-6">
-        {visible.map((faq) => (
-          <AccordionItem key={faq.id} value={faq.id} className="border-border">
-            <AccordionTrigger className="text-left font-bold uppercase tracking-wide">{faq.question}</AccordionTrigger>
+      <Accordion type="single" collapsible onValueChange={() => selectionChanged()}>
+        {visible.map((faq, index) => (
+          <AccordionItem key={faq.id} value={faq.id} className="border-border last:border-none data-[state=open]:border-amber-300/50">
+            <AccordionTrigger className="min-h-12 gap-3 text-left text-sm font-semibold hover:text-amber-200 data-[state=open]:text-amber-200">
+              <span className="flex items-baseline gap-3">
+                <span aria-hidden="true" className="font-display text-base tabular-nums text-amber-200">{String(index + 1).padStart(2, "0")}</span>
+                {faq.question}
+              </span>
+            </AccordionTrigger>
             <AccordionContent className="whitespace-pre-wrap text-sm leading-7 text-muted-foreground">{faq.answer}</AccordionContent>
           </AccordionItem>
         ))}

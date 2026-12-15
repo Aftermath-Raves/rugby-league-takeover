@@ -5,6 +5,7 @@ import { base44 } from "@/api/base44Client";
 import { useAuth } from "@/lib/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import "@/components/public/editorial.css";
 import { Label } from "@/components/ui/label";
 
 export default function DeleteAccount() {
@@ -31,16 +32,15 @@ export default function DeleteAccount() {
   };
 
   return (
-    <main className="relative min-h-dvh bg-background text-foreground">
-      <div className="mx-auto max-w-3xl px-5 pb-24 pt-[calc(7.25rem+env(safe-area-inset-top,0px))] md:px-8">
-        <p className="text-[10px] font-bold uppercase tracking-[0.35em] text-primary">Privacy control</p>
-        <h1 className="mt-3 font-display text-3xl uppercase leading-none tracking-wide md:text-5xl">Delete your account</h1>
-        <p className="mt-5 text-sm leading-7 text-muted-foreground">
-          This is the official account-deletion route for Rugby League Takeover on web, Android and iOS.
-          You can delete your account without contacting support.
-        </p>
+    <main className="relative min-h-dvh overflow-hidden bg-gradient-to-br from-card via-background to-background text-foreground">
+      <div className="rlt-reading-page mx-auto max-w-3xl px-4 pb-24 pt-[calc(6.5rem+env(safe-area-inset-top,0px))] md:px-8">
+        <header className="rlt-masthead">
+          <p>Privacy control</p>
+          <h1>Delete your account</h1>
+          <p>Deleting your Rugby League Takeover account is permanent across web, Android and iOS. You can do this here without contacting support.</p>
+        </header>
 
-        <section className="mt-8 border border-border bg-card p-6">
+        <section className="rlt-read-panel p-5 sm:p-7">
           <h2 className="flex items-center gap-2 font-display text-xl uppercase">
             <Trash2 className="h-5 w-5 text-destructive" /> What will be deleted
           </h2>
@@ -49,7 +49,7 @@ export default function DeleteAccount() {
             <li>Your travel-interest forms, product alerts, testimonials, tips and push-notification tokens.</li>
             <li>Your forum text, images and identifying links; reactions on other posts are removed.</li>
           </ul>
-          <div className="mt-5 border border-amber-500/30 bg-amber-500/10 p-4 text-sm leading-6 text-amber-100">
+          <div className="mt-5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm leading-6 text-amber-100">
             <p className="flex items-center gap-2 font-semibold"><AlertTriangle className="h-4 w-4" /> Limited records we retain</p>
             <p className="mt-1">
               Completed order and payment records may be retained where required for refunds, accounting, tax,
@@ -59,35 +59,35 @@ export default function DeleteAccount() {
         </section>
 
         {deleted ? (
-          <section className="mt-6 border border-emerald-500/30 bg-emerald-500/10 p-6">
+          <section className="mt-6 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-6">
             <h2 className="flex items-center gap-2 font-display text-xl uppercase text-emerald-300">
               <CheckCircle2 className="h-5 w-5" /> Account deleted
             </h2>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">Your account and associated app data have been removed.</p>
-            <Button asChild className="mt-5 rounded-none"><Link to="/">Return home</Link></Button>
+            <Button asChild className="mt-5 min-h-12"><Link to="/">Return home</Link></Button>
           </section>
         ) : !isAuthenticated ? (
-          <section className="mt-6 border border-border bg-card p-6">
+          <section className="rlt-read-panel mt-5 p-5 sm:p-7">
             <h2 className="font-display text-xl uppercase">Sign in to continue</h2>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
               Sign in to verify ownership, then return to this page. If you cannot access the account, email{" "}
               <a className="text-primary underline" href="mailto:support@rugbyleaguetakeover.com">support@rugbyleaguetakeover.com</a>.
             </p>
-            <Button asChild className="mt-5 rounded-none">
+            <Button asChild className="mt-5 min-h-12">
               <Link to="/login?next=%2Fdelete-account"><LogIn className="mr-2 h-4 w-4" /> Sign in</Link>
             </Button>
           </section>
         ) : isAdmin ? (
-          <section className="mt-6 border border-primary/30 bg-primary/10 p-6">
+          <section className="mt-6 rounded-2xl border border-primary/30 bg-primary/10 p-6">
             <h2 className="flex items-center gap-2 font-display text-xl uppercase"><ShieldCheck className="h-5 w-5" /> Administrator protected</h2>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
               For platform safety, an administrator account cannot delete itself. Another administrator must first change its role.
             </p>
           </section>
         ) : (
-          <form onSubmit={deleteAccount} className="mt-6 border border-destructive/40 bg-card p-6">
+          <form onSubmit={deleteAccount} className="mt-5 rounded-2xl border border-destructive/60 bg-card p-5 sm:p-7 [overflow-wrap:anywhere]">
             <h2 className="font-display text-xl uppercase">Permanently delete {user?.email}</h2>
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            <p id="delete-instructions" className="mt-2 text-sm leading-6 text-muted-foreground">
               This cannot be undone. Type <strong className="text-foreground">DELETE</strong> below to confirm.
             </p>
             <div className="mt-5 grid gap-2">
@@ -97,7 +97,10 @@ export default function DeleteAccount() {
                 value={confirmation}
                 onChange={(event) => setConfirmation(event.target.value)}
                 autoComplete="off"
-                className="h-12 rounded-none"
+                className="h-12"
+                aria-describedby="delete-instructions"
+                autoCapitalize="characters"
+                spellCheck={false}
                 placeholder="Type DELETE"
               />
             </div>
@@ -106,15 +109,16 @@ export default function DeleteAccount() {
               type="submit"
               variant="destructive"
               disabled={confirmation !== "DELETE" || isDeleting}
-              className="mt-5 rounded-none"
+              className="mt-5 h-auto min-h-12 w-full whitespace-normal"
             >
               <Trash2 className="mr-2 h-4 w-4" /> {isDeleting ? "Deleting account..." : "Permanently delete account"}
             </Button>
+          {!isDeleting && <Link to="/account" className="rlt-read-link mt-3 w-full">Keep my account</Link>}
           </form>
         )}
 
-        <p className="mt-6 text-xs leading-6 text-muted-foreground">
-          Privacy questions: <a className="text-primary underline" href="mailto:support@rugbyleaguetakeover.com">support@rugbyleaguetakeover.com</a>
+        <p className="mt-6 text-sm [overflow-wrap:anywhere] leading-6 text-muted-foreground">
+          For privacy questions, email <a className="text-primary underline" href="mailto:support@rugbyleaguetakeover.com">support@rugbyleaguetakeover.com</a>
           {" · "}<Link className="text-primary underline" to="/privacy">Privacy Policy</Link>
         </p>
       </div>

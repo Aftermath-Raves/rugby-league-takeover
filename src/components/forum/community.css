@@ -1,0 +1,329 @@
+/* Community and kit exchange share the same ticket edge and section labels. */
+.forum-mobile-shell, .swap-board {
+  --ticket-rule: rgb(196 215 255 / .16);
+  --ticket-paper: hsl(var(--card) / .94);
+  --ticket-gold: #ffda88;
+}
+.forum-mobile-shell {
+  overflow-x: clip;
+  background: linear-gradient(to bottom, transparent, hsl(var(--background) / .54) 40rem);
+}
+.community-kicker {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin-bottom: .75rem;
+  color: var(--ticket-gold);
+  font-size: .7rem;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: .18em;
+}
+.community-kicker::after {
+  content: "";
+  width: 3rem;
+  height: 1px;
+  background: currentColor;
+  opacity: .5;
+}
+.community-stats, .community-tabs, .forum-start-prompt, .community-search,
+.forum-post-card, .community-trending, .community-empty, #forum-compose-card, .swap-listing, .swap-form, .swap-filters {
+  background-color: var(--ticket-paper);
+  border: 1px solid var(--ticket-rule);
+  border-radius: 1rem;
+}
+.community-stats { box-shadow: inset 0 1px 0 rgb(255 255 255 / .09), 0 8px 24px #02071445; }
+.community-stats > * + * { border-left: 1px dashed var(--ticket-rule); }
+.community-stats .font-display { font-size: 1.85rem; font-variant-numeric: tabular-nums; }
+.community-stats > div > div:first-child {
+  color: var(--ticket-gold);
+  border: 1px solid #eab65d47;
+  border-radius: .625rem;
+  background: linear-gradient(#ebc46b20, #e7a4560a);
+}
+.community-stats svg { width: 1rem; height: 1rem; color: inherit; }
+.community-nav {
+  position: sticky;
+  top: calc(var(--safe-top) + 4.75rem);
+  z-index: 32;
+}
+.community-nav .community-tabs {
+  background: linear-gradient(#142036f7, #091123f7);
+  box-shadow: inset 0 1px #ffffff14, 0 3px 0 #020711, 0 10px 24px #02061166;
+}
+@media (max-height: 540px) {
+  .community-nav { position: relative; top: auto; }
+}
+.community-tabs {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 1.1fr;
+  gap: .25rem;
+  padding: .3rem;
+}
+.community-tabs button, .community-topics, .community-links a {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: .4rem;
+  padding-inline: .5rem;
+  min-height: 2.75rem;
+  font-size: clamp(.76rem, 3.4vw, .9rem);
+  font-weight: 650;
+  color: hsl(var(--muted-foreground));
+  border-radius: .7rem;
+  transition: background-color .15s, color .15s;
+}
+.community-tabs button { position: relative; isolation: isolate; }
+.community-tabs button[aria-pressed="true"] { color: var(--ticket-gold); }
+.community-tab-plate {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(160deg, #563621, #322122 74%);
+  border: 1px solid #fbaf606b;
+  box-shadow: inset 0 1px #ffe0a43d, 0 2px 4px #0004;
+}
+.community-nav .community-tab-plate {
+  background: linear-gradient(165deg, #ffe8ac, #ffca72 55%, #faac4b);
+  border-color: #ffe7a2;
+  box-shadow: inset 0 1px #fff8d5, 0 2px 0 #ad592e, 0 5px 12px #08050a88;
+}
+.community-nav .community-tabs button[aria-pressed="true"] { color: #261607; }
+.community-saved-count { padding: .05rem .36rem; font-size: .7rem; border-radius: .35rem; color: #ffda88; background: #282336; }
+@media (max-width: 479px) {
+  .community-tabs button { flex-direction: column; gap: .18rem; min-height: 3rem; font-size: .76rem; }
+  .community-saved-count { position: absolute; top: .1rem; left: calc(50% + .6rem); font-size: .62rem; }
+}
+.community-topics {
+  flex: 1 1 8.5rem;
+  color: white;
+  background-color: hsl(var(--background) / .6);
+  border: 1px solid var(--ticket-rule);
+}
+.community-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-evenly;
+  background-color: var(--ticket-paper);
+  border-radius: .85rem;
+}
+.community-links svg { width: 1rem; color: var(--ticket-gold); }
+.forum-start-prompt {
+  position: relative;
+  overflow: hidden;
+  background-image: radial-gradient(ellipse at 0 0, #fc6e3e3b, transparent 68%), linear-gradient(112deg, #391f23, #161a2c 64%);
+  border-color: #ff794c69;
+  box-shadow: inset 0 1px #ffc59a2e, 0 3px 0 #261117, 0 9px 22px #0003;
+}
+.forum-start-prompt > span:first-child, .forum-compose-fab > div > div {
+  background: linear-gradient(145deg, #ff8048, #e94716 76%);
+  box-shadow: inset 0 1px #ffd9b488, 0 3px 0 #953314, 0 8px 18px #e9471636;
+}
+.forum-start-prompt::after {
+  content: "";
+  flex: 0 0 4px;
+  align-self: stretch;
+  background: radial-gradient(circle, #ffcf87 1.5px, transparent 2px) center / 4px 9px;
+  opacity: .65;
+}
+.forum-sort-tabs { border-radius: .7rem; }
+.forum-sort-tabs button[aria-pressed="true"] { color: var(--ticket-gold); }
+.forum-post-card, .swap-listing {
+  background-image: linear-gradient(152deg, #ffffff08, transparent 55%);
+  box-shadow: inset 0 1px 0 #f0f7ff12, 0 3px 0 #020817, 0 8px 24px rgb(0 0 0 / .22);
+  transition: border-color .2s ease, box-shadow .2s ease;
+  overflow-wrap: anywhere;
+}
+.forum-post-card { scroll-margin-top: calc(10rem + var(--safe-top)); }
+.forum-post-card[data-pinned="true"] {
+  border-color: hsl(var(--accent) / .36);
+  background-image: radial-gradient(ellipse at 0 0, #e8a75520, transparent 55%), linear-gradient(120deg, #1c1d29, #10192d);
+}
+.forum-post-card[data-pinned="true"]::before {
+  content: "";
+  position: absolute;
+  height: 3px;
+  inset: 0 1.25rem auto;
+  background: linear-gradient(to right, #ffc665, #ff783e 35%, transparent 75%);
+  border-radius: 2px;
+}
+.community-post-toggle > div > div, .forum-post-card .community-save {
+  background: #f5f8ff08;
+  border: 1px solid #f5f8ff16;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.community-post-toggle > div > div { margin-top: 0; width: 1.75rem; height: 1.75rem; }
+.forum-post-card .community-save[aria-pressed="true"] { color: #ffc665; background: #ed9f3217; border-color: #ed9f3259; }
+.community-save[aria-pressed="true"] svg { fill: currentColor; }
+.community-media { border-radius: .92rem; box-shadow: 0 5px 14px #0005; }
+.community-photo { cursor: zoom-in; overflow: hidden; display: grid; place-items: center; }
+.community-photo > span {
+  position: absolute;
+  bottom: .65rem;
+  right: .65rem;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  color: white;
+  background: #060a15cf;
+  border: 1px solid #fff4;
+  border-radius: .65rem;
+}
+.community-viewer {
+  position: fixed;
+  z-index: 381;
+  inset: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  display: flex;
+  flex-direction: column;
+  color: white;
+}
+.community-viewer-tools { display: flex; justify-content: flex-end; gap: .5rem; padding: .75rem; }
+.community-viewer-tools button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: .75rem;
+  font-weight: 650;
+  background: #132137;
+  border: 1px solid #fff3;
+  border-radius: .8rem;
+}
+.community-viewer-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.community-viewer-scroll img { width: 100%; height: 100%; object-fit: contain; max-width: none; }
+.community-viewer-scroll img[data-zoomed="true"] { width: 200%; height: 200%; }
+.community-missions {
+  border-radius: 1rem;
+  background-color: hsl(var(--card));
+  box-shadow: inset 0 0 40px #ffc66508, 0 4px 0 #020817;
+}
+.mission-meter { display: flex; gap: .4rem; margin: .85rem 0; }
+.mission-meter span {
+  flex: 1;
+  height: .4rem;
+  border-radius: .5rem;
+  background: #25344e;
+  box-shadow: inset 0 1px 2px #0006;
+}
+.mission-meter span[data-done="true"] { background: linear-gradient(90deg, #ef792f, #ffe195); box-shadow: 0 0 8px #fc9d3a35; }
+.community-reactions button { border-radius: .7rem; }
+.community-reaction-options { min-width: min(15rem, 100%); }
+.community-reactions:has(.community-reaction-options) { flex-basis: 100%; }
+.community-feed :is(input, textarea), #forum-search-input { scroll-margin-block: calc(10rem + var(--safe-top)) calc(9rem + var(--safe-bottom)); }
+.forum-mobile-shell:has(:is(input, textarea, [contenteditable]):focus) :is(.community-top, .forum-compose-fab) { display: none; }
+
+.forum-post-card .forum-action-button, .community-thread .forum-action-button { border-radius: .65rem; }
+.forum-post-card .forum-action-button:hover, .community-thread .forum-action-button:hover {
+  background-color: hsl(var(--accent) / .08);
+}
+.community-trending, .community-empty { padding: 1rem; }
+.community-empty { display: grid; justify-items: center; gap: .85rem; text-align: center; padding-block: 2rem; }
+.community-empty p { color: hsl(var(--muted-foreground)); font-size: .875rem; }
+.community-trending button { display: block; text-align: start; width: 100%; border-width: 1px 0 0; }
+.community-sidebar > .border, .community-sidebar > a { border-radius: 1rem; background-color: var(--ticket-paper); }
+.community-sidebar label { letter-spacing: .08em; }
+#forum-compose-card:focus-within { border-color: hsl(var(--accent) / .55); }
+.community-thread { max-width: 52rem; margin-inline: auto; background-color: hsl(var(--card)); }
+@media (hover: hover) {
+  .community-tabs button:hover, .community-topics:hover, .community-links a:hover { background-color: hsl(var(--accent) / .1); color: white; }
+  .forum-post-card:hover, .forum-start-prompt:hover { border-color: hsl(var(--primary) / .65); }
+}
+.forum-mobile-shell .forum-mobile-content { overflow: visible; }
+@media (min-width: 1024px) {
+  #forum-compose-sidebar { padding-right: .25rem; }
+}
+@media (max-width: 390px) {
+  .community-tabs button { padding-inline: .15rem; gap: .15rem; }
+  .community-search .forum-sort-tabs button { font-size: .7rem; padding-inline: .15rem; }
+  .community-search .forum-filter-rail button { padding-inline: .35rem; }
+  .community-search .forum-filter-rail svg { display: none; }
+  .community-links a { padding-inline: .25rem; }
+}
+@media (max-width: 360px) {
+  .community-kicker { letter-spacing: .08em; }
+  .community-kicker::after { width: 1.5rem; }
+}
+
+/* The sponsor strip already clears the fixed navigation when present. */
+.rlt-banner:not(:empty) + #main-content :is(.forum-mobile-hero > div, .swap-board) { padding-top: 1.5rem; }
+.forum-mobile-shell .forum-mobile-content { max-width: 72rem; }
+.swap-photo {
+  background: radial-gradient(ellipse at 50% 100%, hsl(var(--accent) / .11), transparent 70%),
+    repeating-linear-gradient(-55deg, transparent 0 11px, rgb(255 255 255 / .018) 11px 12px),
+    hsl(var(--background) / .7);
+}
+.swap-form label > span, .swap-form > div > span { font-size: .8rem; letter-spacing: .02em; text-transform: none; }
+.swap-listing { overflow-wrap: anywhere; }
+@media (max-width: 639px) {
+  .swap-filters > div:first-child { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .swap-filters label, .swap-filters select:last-child { grid-column: 1 / -1; }
+}
+.community-ranges {
+  display: grid;
+  grid-template-columns: 1fr 1.55fr 1fr;
+  gap: .4rem;
+  max-width: 30rem;
+  margin-inline: auto;
+  background: radial-gradient(ellipse, hsl(var(--accent) / .08), transparent 70%);
+}
+.community-pitch { grid-area: 2 / 2; width: 100%; align-self: center; }
+.community-ranges button { font-size: clamp(.7rem, 3.3vw, .875rem); letter-spacing: -.01em; }
+.community-ranges button:nth-of-type(1) { grid-area: 1 / 2; }
+.community-ranges button:nth-of-type(2) { grid-area: 2 / 3; }
+.community-ranges button:nth-of-type(3) { grid-area: 3 / 2; }
+.community-ranges button:nth-of-type(4) { grid-area: 2 / 1; }
+.forum-mobile-hero, .swap-hero {
+  background-image: radial-gradient(ellipse at 82% 15%, #e67a2721, transparent 55%),
+    radial-gradient(ellipse at 0 100%, #ee48231c, transparent 58%);
+}
+.swap-hero {
+  border: 1px solid var(--ticket-rule);
+  border-radius: 1.25rem;
+  padding: clamp(1rem, 3vw, 2.25rem);
+  box-shadow: inset 0 1px #fff1, 0 4px 0 #050b19;
+}
+.swap-listing .swap-photo { isolation: isolate; }
+.swap-photo > span { pointer-events: none; border-radius: .5rem; }
+.swap-photo > svg { filter: drop-shadow(0 4px 8px #f3b43f44); }
+.swap-listing :is(a,button):not(.community-photo) { box-shadow: inset 0 1px #ffffff14, 0 2px 0 #020817; }
+.community-pitch { filter: drop-shadow(0 5px 8px #0007); }
+@media (prefers-reduced-motion: no-preference) {
+  .community-reactions button[aria-pressed="true"] > span:first-child, .community-save[aria-pressed="true"] svg {
+    animation: community-press .34s ease-out;
+  }
+  .community-viewer { animation: community-open .18s ease-out; }
+  .community-topics svg:last-child { transition: transform .2s; }
+  .community-topics[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+  .community-tabs button, .community-reactions button, .community-ranges button, .community-photo img { transition: transform .25s, background-color .2s; }
+  .community-tabs button:active, .community-reactions button:active, .community-ranges button:active { transform: scale(.96); }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .forum-post-card, .swap-listing, .forum-start-prompt, .community-trending button {
+    transition: translate .24s ease-out, box-shadow .24s ease-out, border-color .24s;
+  }
+  .forum-post-card:hover, .swap-listing:hover, .forum-start-prompt:hover {
+    translate: 0 -3px;
+    border-color: #ffb76488;
+    box-shadow: inset 0 1px #ffdf9d22, 0 4px #120e16, 0 16px 30px #01081588, 0 0 18px #f28e2510;
+  }
+  .community-trending button:hover { translate: 3px 0; }
+  .community-photo:hover img { transform: scale(1.04); }
+  .community-reaction-options button:hover { transform: translateY(-3px) rotate(-5deg); }
+  .community-ranges button:hover { transform: perspective(20rem) rotateX(-9deg) translateY(-2px); }
+}
+@keyframes community-press {
+  0% { transform: scale(.82); }
+  55% { transform: scale(1.24) rotate(-7deg); }
+  100% { transform: none; }
+}
+@keyframes community-open {
+  from { opacity: 0; transform: scale(.98); }
+  to { opacity: 1; transform: none; }
+}

@@ -1,44 +1,17 @@
-import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from "react";
-import { Link } from "react-router-dom";
-import {
-  TrendingUp, DollarSign, Users, ShoppingCart, MessageSquare,
-  ArrowUpRight, ArrowDownRight, Newspaper, Package,
-  PackageCheck, ShieldAlert, ArrowRight, Pencil, Check, RotateCcw
-} from "lucide-react";
+import React, { useMemo, useRef, useState, lazy, Suspense } from "react";
+import { DollarSign, Users, ShoppingCart, MessageSquare, Newspaper, Package, Pencil, Check, RotateCcw, X } from "lucide-react";
 import { motion } from "framer-motion";
-import SystemStatusPanel from "./SystemStatusPanel";
+import { lastSevenDays } from "./admin-routes";
 
 // Lazy-loaded charts to exclude heavy Recharts package from initial admin panel paint
 const AdminOverviewCharts = lazy(() => import("./AdminOverviewCharts"));
 
-/* ─── Animated Counter Hook ─────────────────────────────── */
-function useAnimatedCount(target, duration = 800) {
-  const [val, setVal] = useState(0);
-  useEffect(() => {
-    if (target === 0) { setVal(0); return; }
-    const start = performance.now();
-    const tick = (now) => {
-      const elapsed = now - start;
-      const progress = Math.min(elapsed / duration, 1);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      setVal(Math.round(eased * target));
-      if (progress < 1) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  }, [target, duration]);
-  return val;
-}
-
-/* ─── KPI Card Component (editable by owner) ───────────── */
-function KpiCard({ icon: Icon, label, value, subtext, trend, trendLabel, trendBadge, color, delay = 0, statKey, onSave, overrideValue }) {
-  const displayVal = useAnimatedCount(typeof value === "number" ? value : 0);
-  const isPositive = trend >= 0;
+function KpiCard({ icon: Icon, label, value, subtext, trendBadge, statKey, onSave, overrideValue }) {
   const [editing, setEditing] = useState(false);
   const [editVal, setEditVal] = useState("");
   const inputRef = useRef(null);
   const hasOverride = overrideValue !== undefined && overrideValue !== null && overrideValue !== "";
   const shownValue = hasOverride ? overrideValue : value;
-  const shownDisplay = useAnimatedCount(typeof shownValue === "number" ? shownValue : 0);
 
   const startEdit = () => {
     setEditVal(String(hasOverride ? overrideValue : value));
@@ -74,120 +47,36 @@ function KpiCard({ icon: Icon, label, value, subtext, trend, trendLabel, trendBa
   const canEdit = !!onSave && !!statKey;
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 16, scale: 0.96 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ delay, duration: 0.4, ease: "easeOut" }}
-      className="group relative overflow-hidden border border-border bg-card/60 cmd-glass hover:border-primary/30 transition-all duration-300"
-    >
-      <div className={`h-[2px] w-full ${color}`} />
-      <div className="p-5">
-        <div className="flex items-start justify-between">
-          <div className="space-y-1 min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-muted-foreground">
-                {label}
-              </p>
-              {hasOverride && (
-                <span className="text-[8px] font-bold uppercase tracking-wider text-amber-400 bg-amber-400/10 border border-amber-400/20 px-1 py-0.5">Manual</span>
-              )}
-            </div>
-            {editing ? (
-              <div className="flex items-center gap-1.5 mt-1">
-                <input
-                  ref={inputRef}
-                  type="text"
-                  value={editVal}
-                  onChange={(e) => setEditVal(e.target.value)}
-                  onKeyDown={handleKeyDown}
-                  className="w-full font-display text-2xl tabular-nums leading-none text-foreground bg-transparent border-b-2 border-primary/60 outline-none py-1"
-                  autoFocus
-                />
-                <button type="button" onClick={saveEdit} className="flex h-8 w-8 shrink-0 items-center justify-center border border-emerald-500/40 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 transition-colors" title="Save">
-                  <Check className="h-3.5 w-3.5" />
-                </button>
-                {hasOverride && (
-                  <button type="button" onClick={resetOverride} className="flex h-8 w-8 shrink-0 items-center justify-center border border-border/50 bg-muted/20 text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors" title="Reset to auto">
-                    <RotateCcw className="h-3 w-3" />
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="flex items-center gap-2">
-                <p className="font-display text-3xl tabular-nums leading-none text-foreground">
-                  {typeof shownValue === "string" ? shownValue : shownDisplay.toLocaleString()}
-                </p>
-                {canEdit && (
-                  <button
-                    type="button"
-                    onClick={startEdit}
-                    className="opacity-0 group-hover:opacity-100 flex h-7 w-7 shrink-0 items-center justify-center border border-border/50 bg-muted/20 text-muted-foreground hover:text-primary hover:border-primary/30 transition-all"
-                    title="Edit this stat"
-                  >
-                    <Pencil className="h-3 w-3" />
-                  </button>
-                )}
-              </div>
-            )}
-            {!editing && trendBadge && (
-              <span className={`inline-block mt-1 text-[9px] font-bold tabular-nums ${trendBadge.color}`}>
-                {trendBadge.text}
-              </span>
-            )}
-          </div>
-          <div className={`p-2 border border-border/50 bg-muted/30 transition-colors group-hover:border-primary/30`}>
-            <Icon className="h-5 w-5 text-primary" />
-          </div>
-        </div>
-
-        <div className="mt-3 flex items-center gap-2">
-          {trend !== undefined && (
-            <span className={`inline-flex items-center gap-0.5 text-[10px] font-bold ${isPositive ? "text-emerald-400" : "text-red-400"}`}>
-              {isPositive ? <ArrowUpRight className="h-3 w-3" /> : <ArrowDownRight className="h-3 w-3" />}
-              {Math.abs(trend)}%
-            </span>
-          )}
-          <span className="text-[10px] text-muted-foreground">
-            {hasOverride ? `Auto: ${typeof value === "string" ? value : Number(value || 0).toLocaleString()} · ${subtext}` : (trendLabel || subtext)}
-          </span>
-        </div>
+    <div className="admin-metric cmd-glass border" data-editing={editing}>
+      <div className="flex items-center gap-2">
+        <Icon className="h-4 w-4 shrink-0 text-accent" />
+        <p className="text-xs font-semibold text-muted-foreground">{label}</p>
+        {canEdit && !editing && (
+          <button type="button" onClick={startEdit} className="admin-square ml-auto" aria-label={`Edit ${label}`}>
+            <Pencil className="h-3.5 w-3.5" />
+          </button>
+        )}
       </div>
-    </motion.div>
+      {editing ? (
+        <div className="flex flex-wrap items-center gap-1">
+          <input ref={inputRef} aria-label={label} type="text" value={editVal}
+            className="min-h-11 min-w-0 flex-1 rounded-lg border bg-background p-2" autoFocus
+            onChange={e => setEditVal(e.target.value)} onKeyDown={handleKeyDown} />
+          <button type="button" className="admin-square" aria-label="Save" onClick={saveEdit}><Check className="h-4 w-4 text-emerald-300" /></button>
+          {hasOverride && <button type="button" className="admin-square" aria-label="Reset to auto" onClick={resetOverride}><RotateCcw className="h-4 w-4" /></button>}
+          <button type="button" className="admin-square" aria-label="Cancel" onClick={() => setEditing(false)}><X className="h-4 w-4" /></button>
+        </div>
+      ) : (
+        <p className="admin-metric-value">{shownValue.toLocaleString()}</p>
+      )}
+      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        {hasOverride && <span className="text-amber-300">Manual · Actual {value.toLocaleString()}</span>}
+        <span>{subtext}</span>
+        {trendBadge && <span className={trendBadge.color}>{trendBadge.text}</span>}
+      </div>
+    </div>
   );
 }
-
-function PriorityTile({ to, icon: Icon, label, value, detail, tone = "primary" }) {
-  const toneClass = tone === "accent"
-    ? "border-accent/30 bg-accent/10 text-accent"
-    : tone === "emerald"
-      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-      : "border-primary/30 bg-primary/10 text-primary";
-
-  return (
-    <Link
-      to={to}
-      className="admin-attention-card group flex min-h-[92px] items-center gap-3 border border-border/60 bg-background/25 p-3 transition-all hover:border-primary/30 hover:bg-card/60"
-    >
-      <span className={`flex h-11 w-11 shrink-0 items-center justify-center border ${toneClass}`}>
-        <Icon className="h-5 w-5" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[9px] font-bold uppercase tracking-[0.24em] text-muted-foreground/70">
-          {label}
-        </span>
-        <span className="mt-1 block font-display text-2xl uppercase leading-none text-foreground">
-          {value}
-        </span>
-        <span className="mt-1 block truncate text-[10px] text-muted-foreground">
-          {detail}
-        </span>
-      </span>
-      <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-1 group-hover:text-primary" />
-    </Link>
-  );
-}
-
-
 
 /* ─── Main AdminOverview ────────────────────────────────── */
 export default function AdminOverview({ counts, registrations = [], orders = [], statOverrides = {}, onSaveOverride }) {
@@ -200,25 +89,6 @@ export default function AdminOverview({ counts, registrations = [], orders = [],
     [paidOrders]
   );
 
-  const recentWindowStart = Date.now() - 86400000;
-  const recentRegs = useMemo(
-    () => registrations.filter((r) => r.created_date && new Date(r.created_date).getTime() > recentWindowStart).length,
-    [registrations, recentWindowStart]
-  );
-  const recentOrders = useMemo(
-    () => orders.filter((o) => o.created_date && new Date(o.created_date).getTime() > recentWindowStart).length,
-    [orders, recentWindowStart]
-  );
-  const ordersToFulfil = useMemo(
-    () => orders.filter((o) => o.status === "paid" || o.status === "packing").length,
-    [orders]
-  );
-  const moderationCount = Number(counts.pendingPosts || 0) + Number(counts.pendingTestimonials || 0);
-  const greeting = useMemo(() => {
-    const h = new Date().getHours();
-    return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
-  }, []);
-
   /* ── 7-day trend calculation ── */
   const calcTrend = (items) => {
     const now = Date.now();
@@ -230,10 +100,10 @@ export default function AdminOverview({ counts, registrations = [], orders = [],
       return t > now - 2 * weekMs && t <= now - weekMs;
     }).length;
     const diff = thisWeek - prevWeek;
-    if (diff > 0) return { text: `\u2191 ${thisWeek} this week`, color: "text-emerald-400" };
-    if (diff < 0) return { text: `\u2193 ${thisWeek} this week`, color: "text-red-400" };
-    if (thisWeek > 0) return { text: `\u2192 ${thisWeek} this week`, color: "text-muted-foreground/50" };
-    return { text: `\u2192 Steady`, color: "text-muted-foreground/50" };
+    if (diff > 0) return { text: `\u2191 ${thisWeek} in 7 days`, color: "text-emerald-400" };
+    if (diff < 0) return { text: `\u2193 ${thisWeek} in 7 days`, color: "text-red-400" };
+    if (thisWeek > 0) return { text: `\u2192 ${thisWeek} in 7 days`, color: "text-muted-foreground" };
+    return { text: `\u2192 Steady`, color: "text-muted-foreground" };
   };
   const calcRevenueTrend = () => {
     const now = Date.now();
@@ -245,51 +115,17 @@ export default function AdminOverview({ counts, registrations = [], orders = [],
       return t > now - 2 * weekMs && t <= now - weekMs;
     }).reduce((s, o) => s + Number(o.total_aud || 0), 0);
     const diff = thisWeekRev - prevWeekRev;
-    if (diff > 0) return { text: `\u2191 +$${thisWeekRev.toFixed(0)} this week`, color: "text-emerald-400" };
-    if (diff < 0) return { text: `\u2193 $${thisWeekRev.toFixed(0)} this week`, color: "text-red-400" };
-    if (thisWeekRev > 0) return { text: `\u2192 $${thisWeekRev.toFixed(0)} this week`, color: "text-muted-foreground/50" };
-    return { text: `\u2192 Steady`, color: "text-muted-foreground/50" };
+    if (diff > 0) return { text: `\u2191 $${thisWeekRev.toFixed(0)} in 7 days`, color: "text-emerald-400" };
+    if (diff < 0) return { text: `\u2193 $${thisWeekRev.toFixed(0)} in 7 days`, color: "text-red-400" };
+    if (thisWeekRev > 0) return { text: `\u2192 $${thisWeekRev.toFixed(0)} in 7 days`, color: "text-muted-foreground" };
+    return { text: `\u2192 Steady`, color: "text-muted-foreground" };
   };
   const regsTrend = useMemo(() => calcTrend(registrations), [registrations]);
   const ordersTrend = useMemo(() => calcTrend(orders), [orders]);
   const revenueTrend = useMemo(() => calcRevenueTrend(), [paidOrders]);
 
-  // Registrations chart data (real data, 7-day default)
-  const registrationsByDate = useMemo(() => registrations.reduce((acc, reg) => {
-    if (!reg.created_date) return acc;
-    const date = new Date(reg.created_date).toLocaleDateString("en-AU", { day: "numeric", month: "short" });
-    acc[date] = (acc[date] || 0) + 1;
-    return acc;
-  }, {}), [registrations]);
-
-  const revenueByDate = useMemo(() => paidOrders.reduce((acc, order) => {
-    if (!order.created_date) return acc;
-    const date = new Date(order.created_date).toLocaleDateString("en-AU", { day: "numeric", month: "short" });
-    acc[date] = (acc[date] || 0) + Number(order.total_aud || 0);
-    return acc;
-  }, {}), [paidOrders]);
-
-  const regData = useMemo(() => {
-    const rawData = Object.entries(registrationsByDate)
-      .map(([date, count]) => ({ date, Signups: count }))
-      .slice(-7);
-    return rawData.length > 0 ? rawData : [
-      { date: "Mon", Signups: 0 },
-      { date: "Tue", Signups: 0 },
-      { date: "Wed", Signups: 0 },
-    ];
-  }, [registrationsByDate]);
-
-  const revData = useMemo(() => {
-    const rawData = Object.entries(revenueByDate)
-      .map(([date, amount]) => ({ date, Sales: Number(amount.toFixed(2)) }))
-      .slice(-7);
-    return rawData.length > 0 ? rawData : [
-      { date: "Mon", Sales: 0 },
-      { date: "Tue", Sales: 0 },
-      { date: "Wed", Sales: 0 },
-    ];
-  }, [revenueByDate]);
+  const regData = useMemo(() => lastSevenDays(registrations, "Signups", () => 1), [registrations]);
+  const revData = useMemo(() => lastSevenDays(paidOrders, "Sales", order => Number(order.total_aud || 0)), [paidOrders]);
 
   // Order status distribution for pie chart
   const statusCounts = useMemo(() => orders.reduce((acc, o) => {
@@ -302,89 +138,13 @@ export default function AdminOverview({ counts, registrations = [], orders = [],
 
   return (
     <div className="grid grid-cols-1 gap-5">
-      {/* ── Section Header ── */}
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4 }}
-        className="admin-overview-hero relative overflow-hidden border border-border bg-card/60 cmd-glass"
-      >
-        <div className="cmd-accent-bar h-[2px] w-full" />
-        <div className="grid grid-cols-1 gap-5 p-5 lg:grid-cols-[1fr_1.35fr] lg:items-stretch lg:p-6">
-          <div className="flex flex-col justify-between">
-            <div>
-              <div className="mb-3 flex items-center gap-2">
-                <TrendingUp className="h-4 w-4 text-primary" />
-                <p className="text-[9px] font-bold uppercase tracking-[0.35em] text-primary font-mono">
-                  Operations Dashboard
-                </p>
-              </div>
-              <h2 className="font-display text-4xl uppercase leading-none tracking-wide md:text-5xl">
-                Today
-              </h2>
-              <p className="mt-2 max-w-md text-sm leading-6 text-muted-foreground">
-                {greeting}. Your fastest admin routes are grouped by live work, so phone checks and desktop sessions start in the right place.
-              </p>
-            </div>
-
-            <div className="mt-5 grid grid-cols-3 border border-border/50 bg-background/25">
-              <div className="border-r border-border/50 p-3">
-                <p className="font-display text-2xl leading-none text-foreground tabular-nums">{recentRegs}</p>
-                <p className="mt-1 text-[8px] font-bold uppercase tracking-[0.22em] text-muted-foreground">Signups today</p>
-              </div>
-              <div className="border-r border-border/50 p-3">
-                <p className="font-display text-2xl leading-none text-foreground tabular-nums">{recentOrders}</p>
-                <p className="mt-1 text-[8px] font-bold uppercase tracking-[0.22em] text-muted-foreground">Orders today</p>
-              </div>
-              <div className="p-3">
-                <p className="font-display text-2xl leading-none text-foreground tabular-nums">{counts.posts}</p>
-                <p className="mt-1 text-[8px] font-bold uppercase tracking-[0.22em] text-muted-foreground">Forum posts</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 lg:h-full">
-            <PriorityTile
-              to="/admin/store"
-              icon={PackageCheck}
-              label="Fulfilment"
-              value={ordersToFulfil || "Clear"}
-              detail={ordersToFulfil ? "Paid or packing orders" : "No orders waiting"}
-              tone="accent"
-            />
-            <PriorityTile
-              to="/admin/community"
-              icon={ShieldAlert}
-              label="Moderation"
-              value={moderationCount || "Clear"}
-              detail={moderationCount ? "Posts or testimonials to review" : "No queue items"}
-              tone="primary"
-            />
-            <PriorityTile
-              to="/admin/people"
-              icon={Users}
-              label="People"
-              value={recentRegs || "Quiet"}
-              detail={recentRegs ? "New travel interest today" : "No new signups today"}
-              tone="emerald"
-            />
-          </div>
-        </div>
-      </motion.div>
-
-      {/* ── Control Centre: quick actions, to-dos & status ── */}
-      <SystemStatusPanel counts={counts} orders={orders} registrations={registrations} />
-
-      {/* ── KPI Cards Grid ── */}
-      <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
+      <div className="admin-metrics">
         <KpiCard
           icon={DollarSign}
-          label="Total Revenue"
+          label="Paid revenue"
           value={`$${totalRevenue.toFixed(2)}`}
-          subtext="AUD via Stripe"
+          subtext="AUD · loaded orders"
           trendBadge={revenueTrend}
-          color="bg-gradient-to-r from-accent to-accent/60"
-          delay={0.05}
           statKey="revenue"
           onSave={onSaveOverride}
           overrideValue={statOverrides.revenue}
@@ -395,8 +155,6 @@ export default function AdminOverview({ counts, registrations = [], orders = [],
           value={counts.registrations}
           subtext="Ticket drop registrations"
           trendBadge={regsTrend}
-          color="bg-gradient-to-r from-primary to-primary/60"
-          delay={0.1}
           statKey="registrations"
           onSave={onSaveOverride}
           overrideValue={statOverrides.registrations}
@@ -407,8 +165,6 @@ export default function AdminOverview({ counts, registrations = [], orders = [],
           value={counts.orders}
           subtext={`${paidOrders.length} paid`}
           trendBadge={ordersTrend}
-          color="bg-gradient-to-r from-emerald-500 to-emerald-500/60"
-          delay={0.15}
           statKey="orders"
           onSave={onSaveOverride}
           overrideValue={statOverrides.orders}
@@ -417,24 +173,16 @@ export default function AdminOverview({ counts, registrations = [], orders = [],
           icon={MessageSquare}
           label="Community Posts"
           value={counts.posts}
-          subtext="Active discussions"
-          color="bg-gradient-to-r from-blue-500 to-blue-500/60"
-          delay={0.2}
+          subtext="Recent posts"
           statKey="posts"
           onSave={onSaveOverride}
           overrideValue={statOverrides.posts}
         />
-      </div>
-
-      {/* ── Secondary Stats ── */}
-      <div className="grid gap-4 grid-cols-2 md:grid-cols-2">
         <KpiCard
           icon={Newspaper}
           label="News Articles"
           value={counts.news}
-          subtext="Published content"
-          color="bg-gradient-to-r from-violet-500 to-violet-500/60"
-          delay={0.25}
+          subtext="Includes drafts"
           statKey="news"
           onSave={onSaveOverride}
           overrideValue={statOverrides.news}
@@ -443,9 +191,7 @@ export default function AdminOverview({ counts, registrations = [], orders = [],
           icon={Package}
           label="Products"
           value={counts.products}
-          subtext="Active in store"
-          color="bg-gradient-to-r from-cyan-500 to-cyan-500/60"
-          delay={0.3}
+          subtext="Includes hidden products"
           statKey="products"
           onSave={onSaveOverride}
           overrideValue={statOverrides.products}
@@ -477,6 +223,7 @@ export default function AdminOverview({ counts, registrations = [], orders = [],
                 Recent Orders
               </h3>
               <div className="space-y-2 max-h-[220px] overflow-y-auto cmd-scrollbar">
+                {!orders.length && <p className="text-sm text-muted-foreground">No recent orders.</p>}
                 {orders.slice(0, 8).map((order, i) => (
                   <div
                     key={order.id || i}

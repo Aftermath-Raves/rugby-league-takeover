@@ -72,7 +72,7 @@ export default function CollectionPass({ order }) {
   };
 
   return (
-    <div className="mt-3 border border-accent/25 bg-accent/[0.04] p-3">
+    <div className="my-4 border border-dashed border-accent/50 bg-accent/[0.06] p-4">
       <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-accent">
         <MapPin className="h-3 w-3" /> Collect at the event
       </p>
@@ -85,13 +85,13 @@ export default function CollectionPass({ order }) {
         <>
           {serial ? (
             <div className="mt-2 flex items-center gap-2">
-              <code className="flex-1 select-all border border-border/40 bg-background/60 px-2 py-1.5 font-mono text-sm tracking-[0.15em] text-foreground">
+              <code className="min-w-0 flex-1 select-all break-all border border-border/40 bg-background/60 px-2 py-1.5 font-mono text-sm tracking-[0.15em] text-foreground">
                 {serial}
               </code>
               <button
                 type="button"
                 onClick={copy}
-                aria-label="Copy pass code"
+                aria-label={copied ? "Pass code copied" : "Copy pass code"}
                 className="touch-target flex items-center justify-center border border-border/40 px-2 text-muted-foreground hover:text-foreground"
               >
                 {copied ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
@@ -103,7 +103,7 @@ export default function CollectionPass({ order }) {
               variant="outline"
               onClick={() => issue(undefined)}
               disabled={!!issuing}
-              className="mt-2 h-10 w-full rounded-none border-border/50 text-[11px] font-bold uppercase tracking-wider"
+              className="mt-2 min-h-11 w-full border-accent/40 text-xs font-semibold text-accent"
             >
               {issuing === "code" ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : null}
               Get my collection code
@@ -138,7 +138,7 @@ export default function CollectionPass({ order }) {
             </Button>
           )}
 
-          <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">
+          <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
             Show this code at the Rugby League Takeover stand with photo ID. It can only be collected once.
           </p>
         </>

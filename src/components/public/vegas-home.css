@@ -1,0 +1,417 @@
+/* Leave the centre of the stadium film exposed behind the crest. */
+#home.vegas-hero {
+  --hero-top: calc(5rem + var(--safe-top));
+  min-height: clamp(31rem, 62svh, 51rem);
+  padding: calc(var(--hero-top) + clamp(2.25rem, 5svh, 5rem)) 0 clamp(1.25rem, 4svh, 4rem);
+  display: grid;
+  align-items: center;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    linear-gradient(90deg, #020819f2, #040d24b0 32%, #05102635 72%, #07112650),
+    linear-gradient(180deg,#0811264d,transparent 39%,#060b1cb3 83%,#040b19);
+}
+
+/* A loaded sponsor already reserves the header clearance above the hero. */
+.rlt-banner:not(:empty) + #main-content #home.vegas-hero { --hero-top: 0px; }
+
+.vegas-billboard {
+  width: min(86%, 78rem);
+  margin-inline: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 4%;
+}
+.vegas-beams,.vegas-beams::before,.vegas-beams::after,.vegas-horizon {
+  position:absolute;
+  pointer-events:none;
+  z-index:-1;
+}
+.vegas-beams { inset:0; overflow:hidden; }
+.vegas-beams::before,.vegas-beams::after {
+  content:"";
+  inset:-55% -20% 0 0;
+  transform-origin:72% 95%;
+  background:conic-gradient(from 308deg at 72% 95%,transparent, #ffbc5533 7deg,transparent 12deg 23deg,#ffe6b027 25deg,transparent 39deg 75deg,#c5f5ff36 82deg,transparent 89deg);
+  mix-blend-mode:screen;
+  filter:blur(6px);
+  animation:stadium-light 13s ease-in-out infinite alternate;
+}
+.vegas-beams::after {
+  transform-origin:64% 92%;
+  animation-direction:alternate-reverse;
+  animation-duration:10s;
+  opacity:.75;
+}
+.vegas-horizon { width:100%; height:auto; max-height:13.75rem; bottom:-1px; left:0; opacity:.85; }
+.vegas-crest {
+  position:relative;
+  display:grid;
+  place-items:center;
+  order:1;
+  height:clamp(16rem,32vw,30rem);
+  transform:perspective(920px) translateY(var(--drift,0px)) rotateX(var(--pitch,0deg)) rotateY(var(--turn,0deg));
+  transform-style:preserve-3d;
+  transition:transform .4s ease-out;
+}
+.vegas-crest::before {
+  content:"";
+  position:absolute;
+  inset:-14% -19%;
+  background:radial-gradient(ellipse,#f5ad4070, #d5441963 36%, #fa6e231a 54%,transparent 70%);
+  transform:translateZ(-25px);
+}
+.vegas-sign {
+  width:110%;
+  max-width:none;
+  height:100%;
+  overflow:visible;
+  position:absolute;
+  filter:drop-shadow(0 12px 13px #020710a6) drop-shadow(0 0 14px #ff752866);
+}
+.vegas-chase {
+  filter:drop-shadow(0 0 5px #ffb443);
+  animation:vegas-bulbs 1.35s steps(3) infinite;
+}
+.vegas-sparks { filter:drop-shadow(0 0 8px #ffbf47); animation:vegas-glow 3s ease-in-out infinite alternate; }
+.vegas-crest img {
+  position:absolute;
+  width:65%;
+  height:103%;
+  object-fit:contain;
+  filter:drop-shadow(0 9px 8px #020615c9);
+  translate:0 0 18px;
+}
+@keyframes vegas-bulbs { to { stroke-dashoffset:-3; } }
+@keyframes vegas-glow { from { opacity:.5; } to { opacity:1; } }
+@keyframes stadium-light { from { transform:rotate(-18deg); } to { transform:rotate(17deg); } }
+.lights-still :is(.vegas-beams,.vegas-sparks,.vegas-chase),
+.lights-still .vegas-beams::before,.lights-still .vegas-beams::after {
+  animation-play-state:paused;
+}
+.vegas-headline { min-width: 0; container-type: inline-size; }
+.vegas-eyebrow {
+  font-size: .76rem;
+  font-weight: 800;
+  color: #ffcf72;
+  letter-spacing: .2em;
+  margin-bottom: 1rem;
+  text-transform: uppercase;
+}
+#takeover-title {
+  text-transform: uppercase;
+  font-weight: 700;
+  text-wrap: balance;
+  font-size: clamp(2rem, 6vw, 5rem);
+  line-height: 1.02;
+  letter-spacing: -.038em;
+  transform: skew(-6deg);
+  color: #fffaf0;
+  filter:drop-shadow(0 10px 9px #010716aa);
+}
+#takeover-title span {
+  display: block;
+  font-size:clamp(1.8rem, calc(var(--line-scale) * 100cqi), 8.6rem);
+  position:relative;
+  padding:.13em .08em;
+  margin:-.26em -.08em 0;
+  -webkit-background-clip:text;
+  background-clip:text;
+  background-image:linear-gradient(#fff 18%,#f9f5e9 54%,#c2d2e4 76%,#fff 85%);
+  color:transparent;
+  filter:drop-shadow(0 .035em 0 #4a607f) drop-shadow(0 .04em 0 #14243f);
+  overflow-wrap: anywhere;
+}
+#takeover-title span:last-child {
+  margin-top:-.21em;
+  background-image:linear-gradient(#fff3bf 16%,#ffdf83 27%,#ffd366 47%,#ffb22f 54%,#ffce54 70%,#ffed99 84%);
+  filter:drop-shadow(0 .018em 0 #b34c17) drop-shadow(0 .028em 0 #891e14) drop-shadow(0 .035em 0 #400f19);
+}
+#takeover-title span::after {
+  content:attr(data-copy) / "";
+  position:absolute;
+  inset:0;
+  padding:inherit;
+  color:transparent;
+  background:linear-gradient(108deg,transparent 40%,#fff9 49%,transparent 56%) 110% 0 / 260% 100%;
+  background-clip:text;
+  -webkit-background-clip:text;
+  pointer-events:none;
+  transition:background-position .9s ease;
+}
+#takeover-title:hover span::after { background-position:-10% 0; }
+@media (forced-colors:active) {
+  #takeover-title span { color:CanvasText; filter:none; }
+  #takeover-title span::after { content:none; }
+}
+.vegas-intro {
+  max-width: 34rem;
+  margin: clamp(.8rem, 2svh, 1.4rem) 0 1.6rem;
+  font-size: clamp(1rem, 1.3vw, 1.18rem);
+  line-height: 1.58;
+  color: #f1f4fc;
+  text-wrap: balance;
+}
+.vegas-actions, .vegas-shortcuts {
+  display: flex;
+  align-items: stretch;
+  gap: .8rem;
+  flex-wrap: wrap;
+}
+.vegas-actions a, .vegas-shortcuts a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .62rem;
+  min-height: 44px;
+  font-size: .9rem;
+  font-weight: 700;
+  transition: background .18s, color .18s, border-color .18s, transform .18s;
+}
+.vegas-actions svg, .vegas-shortcuts svg { width: 1.16em; height: 1.16em; flex-shrink: 0; }
+.vegas-actions a {
+  padding: .85rem 1.4rem;
+  overflow-wrap: anywhere;
+  position:relative;
+  overflow:hidden;
+  background:linear-gradient(150deg,#293757e6,#071025df);
+  box-shadow:inset 0 2px #ffffff16,0 3px 0 #050815,0 9px 20px #0006;
+  border: 1px solid #ffffff69;
+  border-radius: .65rem;
+  text-align: center;
+  color: #fff;
+  min-height: 3.4rem;
+}
+.vegas-actions a:first-child {
+  color: #1c110a;
+  background:linear-gradient(120deg,#ffd15e,#ffeaaf 30%,#ffba43 79%,#ffdb83);
+  box-shadow:inset 0 2px #fff1b5,0 2px #d7832e,0 4px #9c4213,0 8px 26px #ff90164b;
+  border-color: #ffe7a680;
+}
+.vegas-actions .vegas-arrow { margin-left:1.5rem; transition:transform .28s; }
+.vegas-actions a:first-child::before {
+  position:absolute;
+  content:"";
+  top:0; bottom:0; right:3.5rem;
+  border-right:2px dashed #98481d54;
+}
+.vegas-actions a::after {
+  content:"";
+  position:absolute;
+  inset:0;
+  transform:translateX(-120%) skew(-19deg);
+  background:linear-gradient(90deg,transparent 20%,#fff7,transparent 70%);
+  transition:transform .68s;
+}
+.vegas-actions a:hover::after { transform:translateX(120%) skew(-19deg); }
+.vegas-actions a:hover .vegas-arrow { transform:translate(2px,-2px); }
+.vegas-shortcuts a:hover svg { transform:rotate(-8deg) scale(1.15); }
+.vegas-shortcuts svg { transition:transform .25s; }
+.vegas-shortcuts { gap: 1.8rem; margin-top: .7rem; }
+.vegas-shortcuts a { color: #f8fafc; font-size: .84rem; }
+.vegas-shortcuts svg { color: #ffc567; }
+@media (hover: hover) {
+  .vegas-actions a:hover { transform: translateY(-2px); border-color: #ffcb76; background-color: #182644; }
+  .vegas-actions a:first-child:hover { transform:translateY(-4px); box-shadow:0 3px #cd7629,0 6px #922b14,0 8px 32px #ff972b69; }
+  .vegas-shortcuts a:hover { color: #ffcb76; }
+}
+@media (max-width: 1023px) {
+  .vegas-actions a { padding: .8rem; font-size: .82rem; }
+  .vegas-actions .vegas-arrow,.vegas-actions a:first-child::before { display: none; }
+}
+@media (max-width: 767px) {
+  #home.vegas-hero {
+    min-height: 0;
+    padding:calc(var(--hero-top) + .5rem) 0 1.25rem;
+    background:linear-gradient(#0d183428,#030c1b7a 28%,#040b1ac4 56%,#030918ba 86%,#040b19);
+  }
+
+  .vegas-beams { inset:0 0 64%; }
+  .vegas-beams::before,.vegas-beams::after { left:-60%; }
+  .vegas-crest img { width:60%; height:105%; }
+  .vegas-crest .vegas-sign { width:94%; height:97%; }
+  #takeover-title { padding-top:.35rem;
+  }
+  .vegas-billboard { display: flex; flex-direction: column; width: min(91%, 31rem); gap: 1.15rem; }
+  .vegas-crest { width: 100%; height: clamp(8rem, 21svh, 13.5rem); order: 0; }
+  .vegas-headline { text-align: center; width: 100%; }
+  #takeover-title { margin-inline: 2%; }
+  #takeover-title span { font-size: clamp(1.45rem, calc(var(--line-scale) * 93cqi), 5.6rem); }
+  .vegas-intro { font-size: .93rem; margin: .85rem auto 1.2rem; line-height: 1.48; max-width: 26rem; text-wrap: balance; }
+  .vegas-actions { display: grid; grid-template-columns: 1fr 1.38fr; gap: .5rem; }
+  .vegas-actions a { font-size: .8rem; line-height: 1.25; gap: .4rem; padding: .64rem .45rem; min-height: 3.2rem; }
+  .vegas-shortcuts { display:none; }
+  #home.vegas-hero { padding-bottom:3.8rem; }
+  .vegas-horizon { height:auto; opacity:.9; }
+}
+@media (max-width: 359px) {
+  .vegas-actions svg { display: none; }
+  .vegas-intro { font-size: .88rem; }
+}
+.vegas-ticket {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-around;
+  gap: 1.5rem;
+  margin: 0 auto 2rem;
+  width: min(88%, 75rem);
+  position:relative;
+  isolation:isolate;
+  border:1px solid #f8cf7587;
+  border-radius: 1rem;
+  padding: 1.4rem 2rem;
+  background:linear-gradient(112deg,#ffb54119,transparent 30%),linear-gradient(310deg,#131c34,#060e20 52%,#16223a);
+  box-shadow:0 18px 35px #0106128a,inset 0 2px #fff1,inset 0 0 0 5px #060f21,inset 0 0 0 6px #ffd4893d;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+}
+.vegas-ticket::before,.vegas-ticket::after {
+  content:"";
+  position:absolute;
+  top:15%;
+  bottom:15%;
+  width:6px;
+  border-radius:4px;
+  background:linear-gradient(#a44714,#ffcf65,#fff4c2,#ffb936,#ba4112);
+  box-shadow:0 0 12px #ff984746;
+}
+.vegas-ticket::before { left:-2px; }
+.vegas-ticket::after { right:-2px; }
+.vegas-ticket-caption { max-width: 22rem; overflow-wrap: anywhere; }
+.vegas-ticket-caption p, .vegas-ticket-caption a, .vegas-group {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  font-size: .85rem;
+  font-weight: 700;
+  color: #ffcd70;
+}
+.vegas-ticket-caption p, .vegas-clocks dt, .vegas-units {
+  font-size: .68rem;
+  letter-spacing: .12em;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.vegas-ticket-caption h2 {
+  margin-top: .35rem;
+  font: 600 clamp(1.35rem, 2.2vw, 2rem)/1.2 var(--font-display);
+  text-transform: uppercase;
+}
+.vegas-ticket-caption a { min-height: 44px; }
+.vegas-units { display: flex; gap: clamp(1rem, 2.2vw, 2rem); text-align: center; color: #bcc8d9; }
+.vegas-units strong {
+  display: block;
+  font:600 clamp(1.8rem,3.15vw,3.1rem)/1.15 var(--font-display);
+  background:linear-gradient(#28354f,#16213a 49%,#03091a 50%,#101831 51%,#273048);
+  box-shadow:inset 0 1px #ffffff2b,0 1px #99bdeb3b,0 5px 10px #01071780;
+  border-radius:.18em;
+  padding:.065em .18em .09em;
+  min-width:1.43em;
+  perspective:180px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.02em;
+  color: #fffaf0;
+  margin-bottom: .3rem;
+}
+.vegas-units div { position: relative; }
+.vegas-units div + div::before {
+  content: ":";
+  position: absolute;
+  left: calc(clamp(1rem, 2.2vw, 2rem) * -.5);
+  top: 18%;
+  transform: translateX(-50%);
+  font-size: 1.25rem;
+  color: #ffbd62;
+}
+.vegas-clocks { display: flex; gap: clamp(1rem, 2vw, 2rem); padding-left: 2rem; border-left: 1px dashed #fff4; }
+.vegas-clocks dt { color: #ffcf72; }
+.vegas-clocks dd { font-size: .78rem; color: #c4cfe0; }
+.vegas-clocks strong { display: block; color: white; font-size: 1rem; margin: .2rem 0; white-space: nowrap; }
+.vegas-lights { background: #0e0e1a; border-color: #db9c44a6; box-shadow: 0 4px 28px #d38d3120; }
+.vegas-lights .vegas-neon-text-gold { text-shadow: 0 0 8px #ffae456b; color: #ffda84; }
+.vegas-lights .vegas-neon-text-red { text-shadow: 0 0 8px #fb50436e; color: #ff8975; }
+.vegas-guide { background: #060d1edb; padding-top: 2rem; }
+.vegas-guide-links { display: grid; grid-template-columns: repeat(4, 1fr); gap: .75rem; }
+.vegas-guide-links a {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  padding: 1.2rem;
+  font-size: .92rem;
+  font-weight: 700;
+  background: #121e33eb;
+  border: 1px solid #fff2;
+  border-radius: .75rem;
+  transition: border-color .2s, background .2s;
+}
+.vegas-guide-links svg { width: 1.3rem; flex-shrink: 0; color: #ffbe68; }
+.vegas-guide-links svg:last-child { margin-left: auto; width: 1rem; color: #a4b3cf; }
+.vegas-guide-links a:hover { background: #1d2b43; border-color: #ffba626b; }
+.vegas-group { width: fit-content; margin: .6rem auto 0; min-height: 44px; }
+.vegas-group:hover { text-decoration: underline; }
+.vegas-footer a { overflow-wrap: anywhere; }
+.vegas-footer li a { display: inline-block; padding: .2rem 0; }
+.vegas-footer .text-muted-foreground\/70 { color: #b8c4d4; }
+@media (max-width: 1079px) {
+  .vegas-ticket { gap: 1rem; padding: 1.4rem; }
+  .vegas-clocks { flex-basis: 100%; padding: 1rem 0 0; border: 0; border-top: 1px dashed #fff4; justify-content: space-evenly; }
+  .vegas-clocks strong { display: inline-block; margin-right: .4rem; }
+  .vegas-guide-links { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 767px) {
+  .vegas-ticket { width: 91%; text-align: center; padding: 1.2rem .9rem; margin-bottom: 1.4rem; }
+  .vegas-ticket-caption p, .vegas-ticket-caption a { justify-content: center; }
+  .vegas-ticket-caption p { font-size: .62rem; letter-spacing: .1em; }
+  .vegas-clocks strong { display: block; margin-right: 0; }
+  .vegas-units { gap: 1.6rem; }
+  .vegas-units div + div::before { left: -.8rem; }
+  .vegas-guide-links a { font-size: .86rem; padding: 1rem .7rem; }
+  .vegas-guide-links svg:last-child { display: none; }
+}
+.vegas-reels {
+  display:flex; gap:2px; font:bold 14px/1.55 var(--font-display);
+  color:#ffa46b; padding:2px; border-radius:6px; background:#46261c;
+  box-shadow:0 0 0 1px #ebad58a9,0 0 16px #ff974330;
+}
+.vegas-reels span { width:1.15rem; text-align:center; background:linear-gradient(#53201f,#210e16,#501920); }
+.vegas-reels span:nth-child(2) { color:#ffdf89; }
+.vegas-guide-links a { transition:background .22s,transform .25s,box-shadow .25s; box-shadow:inset 0 1px #ffffff17,0 5px 14px #0004; }
+.vegas-guide-links svg { transition:transform .25s; }
+.vegas-guide-links a:hover { transform:translateY(-4px); box-shadow:inset 0 1px #ffc87444,0 12px 20px #0005; }
+.vegas-guide-links a:hover svg:last-child { transform:translateX(4px); color:#ffcf7a; }
+.vegas-actions a:active,.vegas-guide-links a:active { transform:translateY(2px) scale(.98); }
+@media (prefers-reduced-motion:no-preference) {
+  .vegas-units strong span { display:block; animation:clock-turn .34s ease-out; }
+}
+@keyframes clock-turn { from { transform:rotateX(-52deg) translateY(-2px); opacity:.45; } }
+@media (prefers-reduced-motion:reduce) {
+  .vegas-hero *,.vegas-hero *::before,.vegas-hero *::after,.vegas-guide * { transition:none !important; animation:none !important; }
+}
+@media (max-width:370px) {
+  .vegas-units { gap:1rem; }
+  .vegas-units div + div::before { left:-.5rem; }
+}
+
+@media (min-width:768px) and (max-width:1150px) {
+  .vegas-actions { display:grid; grid-template-columns:1fr 1.35fr; }
+  .vegas-actions a { padding:.8rem .42rem; gap:.45rem; }
+  .vegas-actions .vegas-arrow,.vegas-actions a:first-child::before { display:none; }
+  .vegas-horizon { max-height:10rem; }
+}
+@media (max-width:767px) and (max-height:755px) {
+  .vegas-headline { display:flex; flex-direction:column; }
+  .vegas-actions { order:1; margin-top:1rem; }
+  .vegas-intro { order:2; margin:1.2rem auto 0; }
+  .vegas-crest { height:clamp(6rem,19svh,9rem); }
+  .vegas-billboard { gap:.9rem; }
+}
+@media (max-width:767px) and (max-height:605px) {
+  .vegas-crest { height:16svh; }
+  #takeover-title span { font-size:clamp(1.25rem,calc(var(--line-scale) * 80cqi),3.7rem); }
+}
+@media (min-width:768px) {
+  #home.vegas-hero { padding-bottom:clamp(5.7rem,7.5vw,7rem); }
+}

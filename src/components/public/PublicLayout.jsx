@@ -3,7 +3,7 @@ import { LoadingFallback } from '@/components/ui/LoadingFallback';
 import { NavLink, Link, useLocation, useOutlet, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Home, ShoppingBag, MessageSquare, User, ShieldCheck, Compass } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { base44 } from "@/api/base44Client";
 import { appParams } from "@/lib/app-params";
 import { useAuth } from "@/lib/AuthContext";
@@ -11,12 +11,13 @@ import SiteNav from "./SiteNav";
 import ScrollProgressBar from "./ScrollProgressBar";
 import AdSlot from "@/components/ads/AdSlot";
 import PublicOfflineBanner from "@/components/PublicOfflineBanner";
-import { selectionChanged } from "@/lib/native/haptics";
+import { selectionChanged, mediumImpact } from "@/lib/native/haptics";
 import { scrollToAnchor } from "@/lib/scroll-to-anchor";
 
 const MobileCommandSheet = lazy(() => import("./MobileCommandSheet"));
 
 export default function PublicLayout() {
+  const reduced = useReducedMotion();
   const { isAdmin, user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -27,10 +28,10 @@ export default function PublicLayout() {
   const [cartCount, setCartCount] = useState(0);
 
   const handleNavigate = (hash) => {
-    // Land on home first when needed; scrollToAnchor polls until the target
+    // Land on home first when needed. scrollToAnchor polls until the target
     // section mounts and is robust to the lazy sections reflowing mid-scroll.
     if (location.pathname !== "/") navigate("/");
-    scrollToAnchor(hash);
+    scrollToAnchor(hash, hash === "#travel-registration" ? { prescroll: "#travel" } : undefined);
   };
   
   const { data: settingsRecords = [], isLoading: isLoadingSettings } = useQuery({
@@ -49,19 +50,28 @@ export default function PublicLayout() {
     } catch {}
   };
 
-  const bottomTabBase = "ios-tabbar-item mx-0.5 flex flex-1 flex-col items-center justify-center gap-1 border px-1 py-1 text-[9px] font-extrabold uppercase tracking-wide transition-all cursor-pointer min-w-0";
-  const bottomTabClass = (isActive) =>
-    `${bottomTabBase} ${
-      isActive
-        ? "border-primary/25 bg-primary/10 text-foreground shadow-[0_0_18px_rgba(249,115,22,0.16)]"
-        : "border-transparent text-muted-foreground/80 hover:border-border/50 hover:bg-muted/20 hover:text-foreground"
-    }`;
-  const adminBottomTabClass = (isActive) =>
-    `${bottomTabBase} ${
-      isActive
-        ? "border-emerald-400/25 bg-emerald-400/10 text-emerald-300 shadow-[0_0_18px_rgba(52,211,153,0.14)]"
-        : "border-transparent text-muted-foreground/80 hover:border-border/50 hover:bg-muted/20 hover:text-foreground"
-    }`;
+  const dockLink = (href, label, Icon) => (
+    <NavLink to={href} aria-label={label}
+      onMouseEnter={() => prefetchRoute(href)}
+      onTouchStart={() => prefetchRoute(href)}
+      onClick={() => {
+        selectionChanged();
+        if (pathname === href) window.scrollTo({ top: 0, behavior: "auto" });
+      }}
+      className="ios-tabbar-item rlt-dock-entry">
+      {({ isActive }) => (
+        <>
+          {isActive && <motion.span aria-hidden="true" layoutId="dock-focus" className="rlt-dock-active"
+            transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 430, damping: 34 }} />}
+          {href === "/account" && user?.avatar_url
+            ? <img src={user.avatar_url} alt="" className="h-[22px] w-[22px] rounded-lg object-cover" />
+            : <Icon size={22} strokeWidth={isActive ? 2.4 : 1.8} />}
+          <span>{label}</span>
+          {href === "/store" && cartCount > 0 && <span className="rlt-dock-badge">{cartCount > 9 ? "9+" : cartCount}</span>}
+        </>
+      )}
+    </NavLink>
+  );
 
   useEffect(() => {
     const updateCartCount = () => {
@@ -83,16 +93,16 @@ export default function PublicLayout() {
   }, []);
 
   return (
-    <div className="min-h-dvh bg-background text-foreground flex flex-col">
+    <div className="rlt-public min-h-dvh bg-background text-foreground flex flex-col">
       {/* Skip to content — visible only when focused (keyboard users) */}
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:border focus:border-primary focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-foreground"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[300] focus:border focus:border-primary focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-foreground"
       >
         Skip to content
       </a>
 
-      {/* Desktop neon scroll progress indicator */}
+      {/* Neon scroll progress indicator */}
       <ScrollProgressBar />
 
       {/* Top Site Navigation */}
@@ -112,7 +122,7 @@ export default function PublicLayout() {
           `relative z-10` lifts it above the home page's fixed BackgroundVideo
           layer (z-0): unpositioned, the banner painted underneath it and was
           invisible even when an ad loaded. */}
-      <div className="empty:hidden relative z-10 w-full border-b border-border/30 pt-[calc(5rem+env(safe-area-inset-top,0px))] pb-4">
+      <div className="empty:hidden relative z-10 w-full border-b border-border/30 pt-[calc(5rem+env(safe-area-inset-top,0px))] rlt-banner">
         <AdSlot
           position="banner-top"
           size="banner"
@@ -121,16 +131,16 @@ export default function PublicLayout() {
       </div>
 
       {/* Content wrapper with page transition animation */}
-      <div id="main-content" className="flex-1 pb-[max(76px,calc(76px+var(--safe-bottom)))] xl:pb-0">
+      <div id="main-content" className="flex-1 pb-[calc(6rem+var(--safe-bottom))] xl:pb-0">
         {/* Instant native-style tab switching: new page mounts immediately with a
             quick fade-in — no exit-animation wait between routes. */}
         <AnimatePresence mode="wait">
           <motion.div
             key={pathname}
-            initial={{ opacity: 0, x: 15 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -15 }}
-            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0.4 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: reduced ? 0 : 0.16, ease: [0.22, 1, 0.36, 1] }}
           >
             <Suspense fallback={<LoadingFallback />}>{outlet}</Suspense>
           </motion.div>
@@ -138,19 +148,19 @@ export default function PublicLayout() {
       </div>
 
       {/* Sponsored Ad Slot — above footer, all pages */}
-      <div className="w-full border-t border-border/30">
-        <div className="mx-auto max-w-5xl px-4 py-6">
+      <div className="relative z-10 w-full border-t border-border/30">
+        <div className="mx-auto max-w-5xl px-4 py-6 empty:hidden">
           <AdSlot position="footer" size="leaderboard" className="w-full" />
         </div>
       </div>
 
       {/* Site-wide footer (non-Home pages — Home renders its own rich footer) */}
       {!isHome && (
-        <footer className="border-t border-border/50 bg-secondary/80 px-5 py-4 text-center backdrop-blur-sm">
+        <footer className="rlt-site-end border-t border-border bg-background px-5 pt-7 text-center">
           <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-muted-foreground/60">
-            Rugby League Takeover Las Vegas © 2026
+            {settingsRecords[0]?.footer_text || `Rugby League Takeover Las Vegas © ${new Date().getFullYear()}`}
           </p>
-          <div className="mt-2 flex items-center justify-center gap-4">
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
             <Link to="/terms" className="text-[9px] font-bold uppercase tracking-[0.2em] text-muted-foreground/60 hover:text-foreground transition-colors">Terms &amp; Conditions</Link>
             <span className="text-muted-foreground/30">·</span>
             <Link to="/privacy" className="text-[9px] font-bold uppercase tracking-[0.2em] text-muted-foreground/60 hover:text-foreground transition-colors">Privacy Policy</Link>
@@ -162,132 +172,19 @@ export default function PublicLayout() {
         </footer>
       )}
 
-      {/* iOS-Style Public Mobile Bottom Tab Bar */}
-      <nav className="ios-tabbar fixed inset-x-0 bottom-0 z-40 border-t border-border/70 xl:hidden pointer-events-auto" aria-label="Main navigation">
-        <div className="mx-auto flex w-full max-w-md items-center justify-around px-1.5 pt-1.5">
-          <NavLink
-            to="/"
-            aria-label="Home"
-            onMouseEnter={() => prefetchRoute("/")}
-            onTouchStart={() => prefetchRoute("/")}
-            onClick={() => selectionChanged()}
-            className={({ isActive }) => bottomTabClass(isActive)}
-          >
-            {({ isActive }) => (
-              <>
-                <Home className={`h-5 w-5 ${isActive ? "text-primary" : ""}`} />
-                <span className="max-w-full truncate">Home</span>
-                {isActive && (
-                  <span className="absolute bottom-1.5 left-1/2 -translate-x-1/2 h-[3px] w-5 rounded-full bg-primary shadow-[0_0_8px_rgba(249,115,22,0.5)]" />
-                )}
-              </>
-            )}
-          </NavLink>
-
-          <button
-            type="button"
-            onClick={() => { selectionChanged(); setIsPlanOpen(true); }}
-            aria-label="Plan Trip"
-            aria-haspopup="dialog"
-            className={`${bottomTabBase} border-accent/20 bg-accent/10 text-accent shadow-[0_0_16px_rgba(217,119,6,0.14)] hover:bg-accent/15`}
-          >
-            <Compass className="h-5 w-5" />
-            <span className="max-w-full truncate">Plan</span>
+      <nav className="rlt-dock ios-tabbar fixed inset-x-0 bottom-0 z-40 border-t border-border/70 xl:hidden pointer-events-auto" aria-label="Main navigation">
+        <div className="rlt-dock-rail">
+          {dockLink("/", "Home", Home)}
+          {dockLink("/store", "Shop", ShoppingBag)}
+          <button id="plan-trigger" type="button" className="rlt-plan-trigger" aria-label="Plan Trip"
+            aria-haspopup="dialog" aria-expanded={isPlanOpen}
+            onClick={() => { mediumImpact(); setIsPlanOpen(true); }}>
+            <span className="rlt-token"><Compass size={26} strokeWidth={2} /></span>
+            <span>Plan</span>
           </button>
-
-          <NavLink
-            to="/store"
-            aria-label="Shop"
-            onMouseEnter={() => prefetchRoute("/store")}
-            onTouchStart={() => prefetchRoute("/store")}
-            onClick={() => selectionChanged()}
-            className={({ isActive }) => bottomTabClass(isActive)}
-          >
-            {({ isActive }) => (
-              <>
-                <ShoppingBag className={`h-5 w-5 ${isActive ? "text-primary" : ""}`} />
-                <span className="max-w-full truncate">Shop</span>
-                {cartCount > 0 && (
-                  <span className="absolute right-2 top-1 flex h-4 min-w-4 items-center justify-center border border-primary/40 bg-primary px-1 text-[9px] font-black leading-none text-primary-foreground shadow-[0_0_10px_rgba(249,115,22,0.35)]">
-                    {cartCount > 9 ? "9+" : cartCount}
-                  </span>
-                )}
-                {isActive && (
-                  <span className="absolute bottom-1.5 left-1/2 -translate-x-1/2 h-[3px] w-5 rounded-full bg-primary shadow-[0_0_8px_rgba(249,115,22,0.5)]" />
-                )}
-              </>
-            )}
-          </NavLink>
-
-          <NavLink
-            to="/forum"
-            aria-label="Forum"
-            onMouseEnter={() => prefetchRoute("/forum")}
-            onTouchStart={() => prefetchRoute("/forum")}
-            onClick={() => selectionChanged()}
-            className={({ isActive }) => bottomTabClass(isActive)}
-          >
-            {({ isActive }) => (
-              <>
-                <MessageSquare className={`h-5 w-5 ${isActive ? "text-primary" : ""}`} />
-                <span className="max-w-full truncate">Forum</span>
-                {isActive && (
-                  <span className="absolute bottom-1.5 left-1/2 -translate-x-1/2 h-[3px] w-5 rounded-full bg-primary shadow-[0_0_8px_rgba(249,115,22,0.5)]" />
-                )}
-              </>
-            )}
-          </NavLink>
-
-          <NavLink
-            to="/account"
-            aria-label="Account"
-            onMouseEnter={() => prefetchRoute("/account")}
-            onTouchStart={() => prefetchRoute("/account")}
-            onClick={() => selectionChanged()}
-            className={({ isActive }) => bottomTabClass(isActive)}
-          >
-            {({ isActive }) => (
-              <>
-                {user?.avatar_url ? (
-                  <img
-                    src={user.avatar_url}
-                    alt="Account"
-                    decoding="async"
-                    className={`h-5 w-5 rounded-none object-cover border transition-all ${
-                      isActive ? "border-primary" : "border-border/60"
-                    }`}
-                  />
-                ) : (
-                  <User className={`h-5 w-5 ${isActive ? "text-primary" : ""}`} />
-                )}
-                <span className="max-w-full truncate">Account</span>
-                {isActive && (
-                  <span className="absolute bottom-1.5 left-1/2 -translate-x-1/2 h-[3px] w-5 rounded-full bg-primary shadow-[0_0_8px_rgba(249,115,22,0.5)]" />
-                )}
-              </>
-            )}
-          </NavLink>
-
-          {isAdmin && (
-            <NavLink
-              to="/admin"
-              aria-label="Admin dashboard"
-              onMouseEnter={() => prefetchRoute("/admin")}
-              onTouchStart={() => prefetchRoute("/admin")}
-              onClick={() => selectionChanged()}
-              className={({ isActive }) => adminBottomTabClass(isActive)}
-            >
-              {({ isActive }) => (
-                <>
-                  <ShieldCheck className="h-5 w-5" />
-                  <span className="max-w-full truncate">Admin</span>
-                  {isActive && (
-                    <span className="absolute bottom-1.5 left-1/2 -translate-x-1/2 h-[3px] w-5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.5)]" />
-                  )}
-                </>
-              )}
-            </NavLink>
-          )}
+          {dockLink("/forum", "Forum", MessageSquare)}
+          {dockLink("/account", "Account", User)}
+          {isAdmin && dockLink("/admin", "Admin", ShieldCheck)}
         </div>
       </nav>
 
@@ -299,7 +196,7 @@ export default function PublicLayout() {
             onNavigate={handleNavigate}
             cartCount={cartCount}
             settings={settingsRecords[0] || {}}
-            context={pathname.startsWith("/store") ? "store" : pathname.startsWith("/forum") ? "forum" : pathname.startsWith("/account") ? "account" : "home"}
+            context={pathname.startsWith("/store") ? "store" : pathname.startsWith("/forum") ? "forum" : "home"}
           />
         </Suspense>
       )}

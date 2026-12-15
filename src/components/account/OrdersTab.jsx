@@ -1,4 +1,6 @@
-import React from "react";
+import React, { useState } from "react";
+import { selectionChanged } from "@/lib/native/haptics";
+import { orderView, visibleOrders } from "./order-history";
 import { motion } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
 import { format, formatDistanceToNow, differenceInCalendarDays } from "date-fns";
@@ -48,14 +50,14 @@ function FulfillmentProgress({ currentStatus }) {
   if (currentIdx < 0) return null;
 
   return (
-    <div className="flex items-center w-full gap-0">
+    <div className="flex items-center w-full gap-0 text-center">
       {STEPS.map((step, i) => {
         const isActive = i <= currentIdx;
         const isCurrent = i === currentIdx;
         const StepIcon = step.icon;
         return (
           <React.Fragment key={step.key}>
-            <div className="flex flex-col items-center gap-1">
+            <div className="flex min-w-0 flex-col items-center gap-1">
               <div className={`flex items-center justify-center h-8 w-8 border transition-all ${
                 isCurrent
                   ? "border-primary bg-primary/10 ring-2 ring-primary/30"
@@ -67,14 +69,14 @@ function FulfillmentProgress({ currentStatus }) {
                   isCurrent ? "text-primary" : isActive ? "text-emerald-400" : "text-muted-foreground/30"
                 }`} />
               </div>
-              <span className={`text-[8px] font-bold uppercase tracking-wider ${
+              <span className={`text-[11px] font-medium ${
                 isCurrent ? "text-primary" : isActive ? "text-emerald-400" : "text-muted-foreground/30"
               }`}>
                 {step.label}
               </span>
             </div>
             {i < STEPS.length - 1 && (
-              <div className={`flex-1 h-px mx-1 mt-[-12px] ${
+              <div className={`flex-1 h-px mx-0.5 mt-[-12px] ${
                 isActive && i < currentIdx ? "bg-emerald-400" : "bg-border/20"
               }`} />
             )}
@@ -87,7 +89,9 @@ function FulfillmentProgress({ currentStatus }) {
 
 export default function OrdersTab() {
   const { user } = useAuth();
-  const { data: orders = [], isLoading } = useQuery({
+  const [search, setSearch] = useState("");
+  const [pickupOnly, setPickupOnly] = useState(false);
+  const { data: orders = [], isLoading, isError, refetch } = useQuery({
     queryKey: ["myOrders", user?.email],
     queryFn: () => base44.entities.StoreOrder.filter({ user_email: user.email }, "-created_date", 100),
     enabled: Boolean(user?.email),
@@ -111,6 +115,13 @@ export default function OrdersTab() {
     </div>
   );
 
+  if (isError && !orders.length) return (
+    <div role="alert" className="p-4 text-center">
+      <p>We couldn’t load your orders.</p>
+      <Button className="mt-3" onClick={() => refetch()}>Try again</Button>
+    </div>
+  );
+
   if (orders.length === 0) {
     return (
       <div className="border border-border bg-card p-10 text-center">
@@ -123,12 +134,46 @@ export default function OrdersTab() {
     );
   }
 
+  const hasPickups = orders.some((order) => order.fulfilment_method === "pickup");
+  const shown = visibleOrders(orders, search, hasPickups && pickupOnly);
+
   return (
-    <div className="grid gap-4">
-      {orders.map((order, index) => {
+    <div className="grid min-w-0 gap-4">
+      {orders.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="search"
+            aria-label="Find order by number, item or tracking number"
+            placeholder="Order number, item or tracking"
+            className="h-11 min-w-0 flex-[1_1_16rem] rounded-lg border bg-background px-3 text-sm"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          {hasPickups && (
+            <button
+              type="button"
+              aria-pressed={pickupOnly}
+              onClick={() => { selectionChanged(); setPickupOnly((on) => !on); }}
+              className="flex min-h-11 items-center gap-2 rounded-lg border px-3 text-sm font-semibold aria-pressed:border-accent aria-pressed:bg-accent/10 aria-pressed:text-accent"
+            >
+              <Store size={16} /> Pickups only
+            </button>
+          )}
+        </div>
+      )}
+      {!shown.length && (
+        <div role="status" className="py-5 text-center text-sm">
+          No matching orders.
+          <button type="button" className="ml-2 min-h-11 font-semibold text-accent underline"
+            onClick={() => { setSearch(""); setPickupOnly(false); }}>
+            Clear filters
+          </button>
+        </div>
+      )}
+      {shown.map((order, index) => {
         const status = getStatus(order.status);
         const lineItems = order.line_items || [];
-        const isPaidFlow = ["paid", "packing", "shipped", "completed"].includes(order.status);
+        const { pickup, paid: isPaidFlow, showShipping, label } = orderView(order);
         const timeline = order.timeline || [];
         const latestTimelineEntry = timeline.length > 0
           ? [...timeline].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))[0]
@@ -136,7 +181,7 @@ export default function OrdersTab() {
         const orderIdShort = String(order.id || "").slice(-6).toUpperCase();
 
         // Estimated delivery info
-        const showEstimatedDelivery = order.estimated_delivery && order.status !== "completed";
+        const showEstimatedDelivery = showShipping && order.estimated_delivery && order.status !== "completed";
         const daysUntilDelivery = showEstimatedDelivery
           ? differenceInCalendarDays(new Date(order.estimated_delivery), new Date())
           : null;
@@ -146,14 +191,14 @@ export default function OrdersTab() {
 
         // Collected in person rather than posted — the buyer needs a scannable
         // pass instead of a tracking number.
-        const isCollection = order.fulfilment_method === "pickup" && isPaidFlow;
+        const isCollection = pickup && isPaidFlow;
 
         return (
           <motion.article
             key={order.id}
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: index * 0.06, duration: 0.4 }}
+            transition={{ delay: Math.min(index, 3) * 0.04, duration: 0.4 }}
             className="border border-border bg-card overflow-hidden hover:border-primary/20 transition-colors duration-300"
           >
             {/* Top accent */}
@@ -162,7 +207,7 @@ export default function OrdersTab() {
               : "bg-gradient-to-r from-amber-500/60 to-amber-500/20"
             }`} />
 
-            <div className="p-5">
+            <div className="p-3 sm:p-5">
               {/* Header row */}
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <div className="flex items-center gap-2">
@@ -182,10 +227,10 @@ export default function OrdersTab() {
                         : "border-amber-500/30 bg-amber-500/5 text-amber-400"
                   }`}>
                     <span className={`h-1.5 w-1.5 rounded-full ${status.bg}`} />
-                    {status.label}
+                    {label || status.label}
                   </span>
                   {/* Shipping method badge */}
-                  {methodConf && (
+                  {!pickup && methodConf && (
                     <span className={`inline-flex items-center px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider border ${methodConf.badgeClass}`}>
                       {methodConf.label}
                     </span>
@@ -222,7 +267,7 @@ export default function OrdersTab() {
               {isCollection && <CollectionPass order={order} />}
 
               {/* Fulfillment progress stepper */}
-              {isPaidFlow && (
+              {showShipping && (
                 <div className="mb-4 border border-border/20 bg-muted/5 p-3">
                   <FulfillmentProgress currentStatus={order.status} />
                 </div>
@@ -231,12 +276,12 @@ export default function OrdersTab() {
               {/* Line items */}
               <div className="space-y-1.5 mb-3">
                 {lineItems.map((item, i) => (
-                  <div key={i} className="flex items-center justify-between text-sm">
+                  <div key={i} className="flex items-center justify-between gap-2 text-sm">
                     <div className="flex items-center gap-2">
                       <span className="text-[10px] font-mono text-muted-foreground/40">{item.quantity}×</span>
                       <span className="text-foreground">{item.name}</span>
                     </div>
-                    <span className="font-mono text-muted-foreground tabular-nums">
+                    <span className="shrink-0 font-mono text-muted-foreground tabular-nums">
                       ${Number((item.price_aud || 0) * (item.quantity || 1)).toFixed(2)}
                     </span>
                   </div>
@@ -254,8 +299,8 @@ export default function OrdersTab() {
               {/* Tracking info */}
               {order.tracking_number && (
                 <div className="border border-blue-500/20 bg-blue-500/[0.04] p-3 mb-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
                       <Truck className="h-4 w-4 text-blue-400" />
                       <div>
                         <p className="text-xs font-bold text-foreground">

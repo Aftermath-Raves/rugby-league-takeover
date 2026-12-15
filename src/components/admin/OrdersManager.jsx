@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { useAdminFilter } from "./useAdminIntent";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { format, addBusinessDays, formatDistanceToNow } from "date-fns";
 import { motion, AnimatePresence } from "framer-motion";
@@ -66,7 +67,7 @@ const PIPELINE_TABS = [
   { key: "packing",   label: "Packing",   statuses: ["packing"] },
   { key: "shipped",   label: "Shipped",   statuses: ["shipped"] },
   { key: "completed", label: "Delivered", statuses: ["completed"] },
-  { key: "other",     label: "Other",     statuses: ["pending", "cancelled", "refunded"] },
+  { key: "other",     label: "Other",     statuses: ["pending", "cancelled", "refunded", "partially_refunded"] },
 ];
 
 /* Carrier presets */
@@ -1170,7 +1171,7 @@ export default function OrdersManager({ orders }) {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const [search, setSearch] = useState("");
-  const [pipelineTab, setPipelineTab] = useState("all");
+  const [pipelineTab, setPipelineTab] = useAdminFilter(PIPELINE_TABS);
 
   const updateMutation = useMutation({
     mutationFn: ({ id, data }) => base44.entities.StoreOrder.update(id, data),
@@ -1203,11 +1204,11 @@ export default function OrdersManager({ orders }) {
   }, [orders]);
 
   const filtered = useMemo(() => {
-    const term = search.toLowerCase();
+    const term = search.trim().replace(/^#/, "").toLowerCase();
     const activeTab = PIPELINE_TABS.find((t) => t.key === pipelineTab);
     return orders.filter((o) => {
       if (activeTab && activeTab.statuses && !activeTab.statuses.includes(o.status || "pending")) return false;
-      const hay = `${o.customer_name || ""} ${o.customer_email || ""} ${o.tracking_number || ""} ${(o.line_items || []).map((i) => i.name).join(" ")}`.toLowerCase();
+      const hay = `${o.id || ""} ${orderPhone(o) || ""} ${o.customer_name || ""} ${o.customer_email || ""} ${o.tracking_number || ""} ${(o.line_items || []).map((i) => i.name).join(" ")}`.toLowerCase();
       return hay.includes(term);
     });
   }, [orders, search, pipelineTab]);
@@ -1279,7 +1280,7 @@ export default function OrdersManager({ orders }) {
               <ShoppingCart className="h-4 w-4 text-sky-400" />
             </div>
             <div>
-              <h2 className="font-display text-2xl uppercase tracking-wide">Fulfillment Pipeline</h2>
+              <h2 className="font-display text-2xl uppercase tracking-wide">Order fulfilment</h2>
               <p className="text-[9px] font-mono text-muted-foreground/40">{orders.length} total · {filtered.length} showing</p>
             </div>
           </div>
@@ -1321,12 +1322,13 @@ export default function OrdersManager({ orders }) {
         </div>
 
         {/* Pipeline Tabs */}
-        <div className="flex items-center gap-1.5 mb-4 overflow-x-auto pb-1">
+        <div className="flex flex-wrap items-center gap-1.5 mb-4 pb-1">
           {PIPELINE_TABS.map((tab) => (
             <button
               key={tab.key}
+              aria-pressed={pipelineTab === tab.key}
               onClick={() => setPipelineTab(tab.key)}
-              className={`flex items-center gap-1.5 px-3 py-2 text-[10px] font-bold uppercase tracking-[0.15em] whitespace-nowrap transition-all border min-h-[36px] ${
+              className={`flex items-center gap-1.5 px-3 py-2 text-[10px] font-bold uppercase tracking-[0.15em] whitespace-nowrap transition-all border min-h-[44px] ${
                 pipelineTab === tab.key
                   ? "border-primary/40 bg-primary/10 text-primary"
                   : "border-border/30 bg-card/10 text-muted-foreground hover:border-border/60 hover:text-foreground"
@@ -1346,7 +1348,9 @@ export default function OrdersManager({ orders }) {
         <div className="relative mb-4">
           <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/30" />
           <Input
-            placeholder="Search customer, email, tracking number or item…"
+            type="search"
+            aria-label="Find an order by order number, customer, phone, email, tracking or item"
+            placeholder="Order #, customer, phone, tracking or item…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="h-11 rounded-none border-border/40 pl-9 text-sm"
@@ -1358,7 +1362,8 @@ export default function OrdersManager({ orders }) {
           {filtered.length === 0 && (
             <div className="border border-border/30 bg-muted/5 p-10 text-center">
               <ShoppingCart className="h-6 w-6 mx-auto text-muted-foreground/15 mb-2" />
-              <p className="text-sm text-muted-foreground/30">No orders match your filters.</p>
+              <p className="text-sm text-muted-foreground/30">{orders.length ? "No orders match your filters." : "No orders yet."}</p>
+              {orders.length > 0 && <button type="button" className="admin-shortcut mt-3" onClick={() => { setPipelineTab("all"); setSearch(""); }}>Clear filters</button>}
             </div>
           )}
           {filtered.map((order, index) => (

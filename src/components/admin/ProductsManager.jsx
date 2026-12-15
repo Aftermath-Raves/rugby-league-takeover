@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { useAdminCreateIntent } from "./useAdminIntent";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import { base44 } from "@/api/base44Client";
@@ -376,6 +377,7 @@ export default function ProductsManager({ products, loading }) {
   // Survives the app being backgrounded/killed mid-form (see use-form-draft).
   const [draft, setDraft] = useFormDraft("admin:product:new", emptyProduct);
   const [showCreate, setShowCreate] = useFormDraft("admin:product:new:open", false);
+  useAdminCreateIntent(setShowCreate);
   const [confirmProductId, setConfirmProductId] = useState(null);
   const queryClient = useQueryClient();
 

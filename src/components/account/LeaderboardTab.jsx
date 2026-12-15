@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { selectionChanged } from "@/lib/native/haptics";
+import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { Trophy, Users, Flame } from "lucide-react";
@@ -69,17 +71,6 @@ export default function LeaderboardTab() {
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex items-center gap-3">
-        <div className="shrink-0 border border-primary/30 bg-primary/10 p-2">
-          <Trophy className="h-5 w-5 text-primary" />
-        </div>
-        <div>
-          <p className="text-[8px] font-bold uppercase tracking-[0.25em] text-muted-foreground/50">Compete</p>
-          <p className="font-display text-xl font-bold uppercase tracking-wide text-foreground">Fan Leaderboard</p>
-        </div>
-      </div>
-
       {/* Scope toggle */}
       <div className="flex gap-2">
         {LEADERBOARD_SCOPES.map((s) => {
@@ -89,8 +80,9 @@ export default function LeaderboardTab() {
             <button
               key={s.key}
               type="button"
-              onClick={() => setScope(s.key)}
-              className={`flex min-h-11 flex-1 items-center justify-center gap-1.5 border px-3 py-2 text-[10px] font-bold uppercase tracking-wider transition-all ${
+              aria-pressed={active}
+              onClick={() => { if (!active) selectionChanged(); setScope(s.key); }}
+              className={`flex min-h-11 flex-1 flex-col items-center justify-center gap-1.5 rounded-md border px-1 sm:flex-row sm:px-3 py-2 text-[10px] font-bold uppercase tracking-wider transition-all ${
                 active
                   ? "border-primary/40 bg-primary/10 text-primary"
                   : "border-border/40 bg-card/20 text-muted-foreground/60 hover:text-foreground"
@@ -116,6 +108,7 @@ export default function LeaderboardTab() {
         <div className="border border-border/40 bg-card/20 px-4 py-10 text-center">
           <Users className="mx-auto mb-2 h-6 w-6 text-muted-foreground/20" />
           <p className="text-sm text-muted-foreground/50">Set your favourite team in Profile to see your team leaderboard.</p>
+          <Link to="/account?tab=profile" className="inline-flex min-h-11 items-center text-sm font-semibold text-accent">Choose team</Link>
         </div>
       ) : entries.length === 0 ? (
         <div className="border border-border/40 bg-card/20 px-4 py-10 text-center">

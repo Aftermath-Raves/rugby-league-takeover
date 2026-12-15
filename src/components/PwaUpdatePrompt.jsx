@@ -99,9 +99,9 @@ export default function PwaUpdatePrompt() {
   if (!waiting) return null;
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-[45] flex justify-center px-3 pb-[max(1rem,calc(1rem+var(--safe-bottom)))] lg:pb-4 pointer-events-none">
-      <div className="pointer-events-auto flex w-full max-w-md items-center gap-3 border border-primary/40 bg-card/95 cmd-glass p-3 shadow-2xl shadow-black/40">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center border border-primary/30 bg-primary/10 text-primary">
+    <div className="fixed inset-x-0 bottom-0 z-[45] flex justify-center px-3 pb-[calc(5.3rem+var(--safe-bottom))] xl:pb-4 pointer-events-none">
+      <div className="pointer-events-auto flex w-full max-w-md items-center gap-2 rounded-2xl border border-accent/40 bg-card/95 cmd-glass p-3 shadow-2xl shadow-black/40">
+        <span className="hidden h-9 w-9 shrink-0 rounded-xl sm:flex items-center justify-center border border-primary/30 bg-primary/10 text-primary">
           <RefreshCw className="h-4 w-4" />
         </span>
         <div className="min-w-0 flex-1">
@@ -111,7 +111,7 @@ export default function PwaUpdatePrompt() {
         <button
           type="button"
           onClick={() => applyUpdate(waiting)}
-          className="shrink-0 rounded-none bg-primary px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-white transition-colors hover:bg-primary/90"
+          className="shrink-0 min-h-11 rounded-xl bg-accent px-3 py-2 text-sm font-bold text-accent-foreground transition-colors hover:bg-primary/90"
         >
           Update
         </button>
@@ -119,7 +119,7 @@ export default function PwaUpdatePrompt() {
           type="button"
           onClick={() => setWaiting(null)}
           aria-label="Dismiss"
-          className="shrink-0 p-1.5 text-muted-foreground/60 transition-colors hover:text-foreground"
+          className="grid h-11 w-11 shrink-0 place-items-center text-muted-foreground transition-colors hover:text-foreground"
         >
           <X className="h-4 w-4" />
         </button>

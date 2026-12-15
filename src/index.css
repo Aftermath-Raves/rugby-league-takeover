@@ -12,19 +12,20 @@
     --safe-right: env(safe-area-inset-right, 0px);
     --safe-bottom: env(safe-area-inset-bottom, 0px);
     --safe-left: env(safe-area-inset-left, 0px);
-    --background: 224 71% 4%;
+    color-scheme: dark;
+    --background: 222 64% 6%;
     --foreground: 210 20% 98%;
-    --card: 224 71% 7%;
+    --card: 219 49% 11%;
     --card-foreground: 210 20% 98%;
-    --popover: 224 71% 7%;
+    --popover: 219 49% 11%;
     --popover-foreground: 210 20% 98%;
-    --primary: 15 95% 55%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 224 71% 3%;
+    --primary: 16 100% 63%;
+    --primary-foreground: 221 66% 7%;
+    --secondary: 221 58% 8%;
     --secondary-foreground: 210 20% 98%;
-    --muted: 217 33% 12%;
+    --muted: 218 37% 16%;
     --muted-foreground: 215 20% 75%;
-    --accent: 45 93% 47%;
+    --accent: 40 100% 69%;
     --accent-foreground: 0 0% 0%;
     --destructive: 0 84% 60%;
     --destructive-foreground: 210 20% 98%;
@@ -38,28 +39,28 @@
     --info-foreground: 0 0% 100%;
     --brand-facebook: 214 89% 52%;
     /* Scoped casino sub-palette (decorative tiers only — not semantic state). */
-    --casino-jackpot: 45 93% 47%;
+    --casino-jackpot: 40 100% 69%;
     --casino-rare: 258 90% 66%;
     --casino-legendary: 322 84% 60%;
     --casino-common: 213 94% 68%;
     --casino-felt: 158 64% 18%;
-    --border: 217 33% 15%;
-    --input: 217 33% 15%;
-    --ring: 45 93% 47%;
-    --chart-1: 15 95% 55%;
-    --chart-2: 45 93% 47%;
+    --border: 218 29% 24%;
+    --input: 217 26% 33%;
+    --ring: 40 100% 69%;
+    --chart-1: 16 100% 63%;
+    --chart-2: 40 100% 69%;
     --chart-3: 197 37% 24%;
     --chart-4: 43 74% 66%;
     --chart-5: 27 87% 67%;
-    --radius: 0rem; /* Flat boxy sporty look */
-    --sidebar-background: 224 71% 3%;
+    --radius: .8rem;
+    --sidebar-background: 221 58% 8%;
     --sidebar-foreground: 210 20% 98%;
-    --sidebar-primary: 15 95% 55%;
+    --sidebar-primary: 16 100% 63%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 217 33% 12%;
+    --sidebar-accent: 218 37% 16%;
     --sidebar-accent-foreground: 210 20% 98%;
-    --sidebar-border: 217 33% 15%;
-    --sidebar-ring: 45 93% 47%;
+    --sidebar-border: 218 29% 24%;
+    --sidebar-ring: 40 100% 69%;
   }
 
 }
@@ -139,7 +140,7 @@
 
   /* Visible focus ring for keyboard navigation */
   :focus-visible {
-    outline: 2px solid hsl(var(--primary));
+    outline: 2px solid hsl(var(--ring));
     outline-offset: 2px;
   }
 
@@ -562,8 +563,8 @@
 .cmd-glass {
   background: linear-gradient(
     135deg,
-    hsl(var(--card) / 0.8) 0%,
-    hsl(var(--card) / 0.4) 100%
+    hsl(var(--card) / 0.94) 0%,
+    hsl(var(--background) / 0.84) 100%
   );
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -730,7 +731,7 @@
   .cmd-glass {
     backdrop-filter: blur(6px);
     -webkit-backdrop-filter: blur(6px);
-    background: hsl(var(--card) / 0.85);
+    background: hsl(var(--card) / 0.94);
   }
 
   /* Reduce tab bar blur intensity for GPU savings */
@@ -919,4 +920,28 @@
   .text-\[10px\] { font-size: 12px; }
   .text-\[11px\] { font-size: 13px; }
   .text-2xs      { font-size: 12.5px; }
+}
+
+/* Native fields that predate the shared controls still need visible keyboard
+   focus, validation feedback, and readable placeholder text on dark pages. */
+@media screen {
+  :where(input, select, textarea) { accent-color: hsl(var(--accent)); }
+  :where(input, textarea)::placeholder { color: #92a1ba; opacity: 1; }
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]), select, textarea):focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+  :is(input, select, textarea)[aria-invalid="true"] { border-color: #fb8a86; }
+  :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+    scroll-margin-block: calc(6rem + var(--safe-top)) calc(6rem + var(--safe-bottom));
+  }
+  ::selection { background-color: #ffd07c; color: #071226; }
+  :where(button:enabled, select:enabled, summary) { cursor: pointer; }
+  :where(input, textarea):-webkit-autofill { -webkit-text-fill-color: hsl(var(--foreground)); }
+  .cmd-glass:where(:not(.cmd-sheet)) { border-color: hsl(var(--input) / .65); }
+}
+@media screen {
+  :is(button,a).bg-primary.text-white { color: hsl(var(--primary-foreground)); }
+  :is(button,a).bg-primary.text-white:hover { color: hsl(var(--primary-foreground)); }
+  :is(button,a).bg-primary:disabled { opacity: .66; }
 }

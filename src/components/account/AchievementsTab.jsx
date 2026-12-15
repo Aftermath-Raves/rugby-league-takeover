@@ -35,8 +35,8 @@ function AchievementCard({ item }) {
           {unlocked ? item.emoji : <Lock className="h-4 w-4 text-muted-foreground/40" />}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <p className="truncate text-sm font-bold text-foreground">{item.title}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm font-bold text-foreground">{item.title}</p>
             <span className={`shrink-0 border px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider ${tierClass}`}>
               {item.tier}
             </span>
@@ -125,7 +125,7 @@ export default function AchievementsTab() {
             </div>
             <div className="min-w-0">
               <p className="text-[8px] font-bold uppercase tracking-[0.25em] text-muted-foreground/50">Trophy Cabinet</p>
-              <p className="truncate font-display text-xl font-bold uppercase tracking-wide text-foreground">Achievements</p>
+              <p className="font-display text-lg font-bold uppercase tracking-wide text-foreground">Achievements</p>
             </div>
           </div>
           <div className="text-right shrink-0">

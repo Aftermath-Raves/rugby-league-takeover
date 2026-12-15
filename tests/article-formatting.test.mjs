@@ -84,45 +84,21 @@ test("the admin editor writes the same markdown the site renders", () => {
   assert.doesNotMatch(fieldCode, /dangerouslySetInnerHTML|contentEditable/);
 });
 
-// Owner report: "if I want to use paragraph spacing it doesn't work and keeps
-// it all together". Blank lines survived the whole pipeline — both
-// trimToLength helpers only trim the ends — so the text was stored correctly
-// and the loss was purely visual. Paragraphs carried my-1: a 4px margin under
-// a 28px line-height, so a paragraph break opened a 32px gap where an ordinary
-// wrapped line already took 28px. Four pixels is not a paragraph break.
-test("a paragraph break is visibly bigger than a line break", () => {
-  const PARAGRAPH_GAP = /className="text-\[15px\] leading-7 text-slate-100 (m[yb]-\d+)"/;
-  const cls = markdown.match(PARAGRAPH_GAP)?.[1];
-  assert.ok(cls, "paragraph class not found");
-
-  // Tailwind spacing unit = 4px. The gap has to be a real fraction of the
-  // 28px line-height, not a rounding error against it.
-  const px = Number(cls.split("-")[1]) * 4;
-  assert.ok(px >= 12, `paragraph gap is ${px}px; it must read as a break beside a 28px line`);
+// Owner report: "if I want to use paragraph spacing it doesn't work and keeps it
+// all together." Paragraphs had my-1 (4px) against leading-7 (28px), so a blank
+// line opened a 32px gap where an ordinary wrapped line already took 28px.
+test("a blank line reads as a paragraph break, not a slightly taller line", () => {
+  assert.match(markdown, /<p key=\{`p\$\{blockIndex\}`\} className="[^"]*\bleading-7\b[^"]*\bmy-4\b/);
+  assert.match(markdown, /<ul key=\{`ul\$\{blockIndex\}`\} className="list-disc pl-5 my-4/);
+  assert.match(markdown, /italic my-4"/, "blockquotes get the same block spacing");
+  assert.doesNotMatch(markdown, /\bmy-1\b/, "the 4px paragraph margin is gone");
+  // Headings keep more space above than below so they group with their text.
+  assert.match(markdown, /mt-6 mb-2/);
 });
 
-test("block spacing is consistent — a list or quote breaks like a paragraph", () => {
-  for (const [label, re] of [
-    ["list", /<ul key=\{`ul\$\{blockIndex\}`\} className="list-disc pl-5 (my-\d+)/],
-    ["quote", /border-l-2 border-primary\/40 pl-3 text-muted-foreground italic (my-\d+)/],
-  ]) {
-    const cls = markdown.match(re)?.[1];
-    assert.ok(cls, `${label} class not found`);
-    assert.ok(Number(cls.split("-")[1]) * 4 >= 12, `${label} gap too small`);
-  }
-});
-
-test("a heading hugs the text it introduces", () => {
-  // Bigger gap above than below, so a heading groups with what follows it
-  // rather than floating between two blocks.
-  const h = markdown.match(/font-display uppercase tracking-wide text-foreground \$\{size\} mt-(\d+) mb-(\d+)/);
-  assert.ok(h, "heading class not found");
-  assert.ok(Number(h[1]) > Number(h[2]), "heading needs more space above than below");
-});
-
-test("single newlines stay line breaks, blank lines stay paragraph breaks", () => {
-  // The two have to keep meaning different things, or raising the gap just
-  // spreads out what should be consecutive lines.
-  assert.match(markdown, /text\.split\(\/\\n\{2,\}\/\)/, "blank lines split blocks");
-  assert.match(markdown, /elements\.push\(<br key=/, "single newlines stay <br>");
+test("single newlines stay <br> and blank lines still split blocks", () => {
+  // If these ever mean the same thing, wider paragraph spacing just spreads
+  // consecutive lines apart.
+  assert.match(markdown, /text\.split\(\/\\n\{2,\}\/\)/);
+  assert.match(markdown, /if \(li > 0\) elements\.push\(<br key=/);
 });

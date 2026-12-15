@@ -1,49 +1,48 @@
-/**
- * Haptic feedback wrappers. Every helper is fire-and-forget and a strict
- * no-op on the web — the Capacitor plugin is only loaded inside the native
- * shell, so nothing here adds weight to the web bundle's critical path.
- */
 import { isNativeApp } from "./native-env.js";
 
-async function withHaptics(run) {
-  if (!isNativeApp()) return;
+// A shared preference covers the native shell and supported touch browsers.
+// Never start a pulse for ambient motion, hover, or page load.
+const key = "rlt-touch-feedback";
+let enabled = true;
+let lastTap = -Infinity;
+try { enabled = localStorage.getItem(key) !== "off"; } catch { /* private storage */ }
+
+export const feedbackEnabled = () => enabled;
+export function setFeedbackEnabled(next) {
+  enabled = Boolean(next);
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("rlt-feedback-changed"));
+  try { localStorage.setItem(key, enabled ? "on" : "off"); } catch { /* session-only */ }
+}
+
+export function supportsFeedback() {
+  return isNativeApp() || (typeof navigator !== "undefined" && typeof navigator.vibrate === "function"
+    && navigator.maxTouchPoints > 0);
+}
+
+async function pulse(type, duration, notification = false) {
+  if (!enabled || !supportsFeedback()) return;
+  const now = performance.now();
+  // A nested icon/button and its parent can both handle the same gesture.
+  if (!notification && now - lastTap < 65) return;
+  lastTap = now;
   try {
-    const mod = await import("@capacitor/haptics");
-    await run(mod);
-  } catch {
-    // Haptics are decoration — never surface an error for them.
-  }
+    if (!isNativeApp()) {
+      if (navigator.userActivation?.isActive && document.visibilityState === "visible" &&
+          !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        navigator.vibrate(duration);
+      }
+      return;
+    }
+    const { Haptics, ImpactStyle, NotificationType } = await import("@capacitor/haptics");
+    if (!enabled) return;
+    if (notification) await Haptics.notification({ type: NotificationType[type] });
+    else await Haptics.impact({ style: ImpactStyle[type] });
+  } catch { /* System preference, missing plugin, or unsupported hardware. */ }
 }
 
-export function lightImpact() {
-  return withHaptics(({ Haptics, ImpactStyle }) => Haptics.impact({ style: ImpactStyle.Light }));
-}
-
-export function mediumImpact() {
-  return withHaptics(({ Haptics, ImpactStyle }) => Haptics.impact({ style: ImpactStyle.Medium }));
-}
-
-export function successImpact() {
-  return withHaptics(({ Haptics, NotificationType }) =>
-    Haptics.notification({ type: NotificationType.Success })
-  );
-}
-
-export function warningImpact() {
-  return withHaptics(({ Haptics, NotificationType }) =>
-    Haptics.notification({ type: NotificationType.Warning })
-  );
-}
-
-export function errorImpact() {
-  return withHaptics(({ Haptics, NotificationType }) =>
-    Haptics.notification({ type: NotificationType.Error })
-  );
-}
-
-export function selectionChanged() {
-  // A bare selectionStart/selectionEnd pair produces no perceptible tick on
-  // iOS (the tick fires on selectionChanged between them). A light impact is
-  // the standard tab-tap feel and is what UIKit tab bars use.
-  return withHaptics(({ Haptics, ImpactStyle }) => Haptics.impact({ style: ImpactStyle.Light }));
-}
+export function lightImpact() { return pulse("Light", 8); }
+export function mediumImpact() { return pulse("Medium", 14); }
+export function selectionChanged() { return pulse("Light", 6); }
+export function successImpact() { return pulse("Success", [9, 45, 12], true); }
+export function warningImpact() { return pulse("Warning", [12, 45, 12], true); }
+export function errorImpact() { return pulse("Error", [14, 55, 18], true); }

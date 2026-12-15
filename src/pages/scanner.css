@@ -1,0 +1,16 @@
+.rlt-scanner {
+  padding: max(1rem, var(--safe-top)) max(1rem, var(--safe-right)) max(2rem, var(--safe-bottom)) max(1rem, var(--safe-left));
+  background: radial-gradient(ellipse at 50% -15%, #243458, transparent 60%), hsl(var(--background));
+  overflow-wrap: anywhere;
+}
+.rlt-scanner button, .rlt-scanner input { border-radius: .7rem; }
+.rlt-scanner button { font-size: .8125rem; letter-spacing: .04em; }
+.rlt-scanner button[type="submit"] { padding-inline: .75rem; }
+.rlt-scanner :focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+.rlt-viewfinder { width: min(100%, max(15rem, 47dvh)); margin-inline: auto; }
+.rlt-viewfinder > div { border-radius: 1rem; }
+.rlt-viewfinder :is(.text-slate-500, .text-slate-400) { color: #bcc8db; }
+.rlt-viewfinder video + div {
+  border-radius: .75rem;
+  box-shadow: 0 0 0 10rem rgb(4 8 17 / .46);
+}

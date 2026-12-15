@@ -69,13 +69,13 @@ export default function SocialLinks({ settings = {}, className = "", compact = f
             href={link.url}
             target="_blank"
             rel="noreferrer"
-            className="group flex min-h-11 items-center gap-2.5 border border-border/40 bg-card/20 px-3 py-2.5 transition-all duration-300 hover:bg-card/35"
+            className="group flex min-h-11 items-center gap-2.5 rounded-xl border border-border bg-card/45 px-3 py-2.5 transition-all duration-300 hover:border-accent/40 hover:bg-muted"
             style={{ borderColor: `${link.color}33` }}
           >
             <Icon className="h-5 w-5 shrink-0 transition-transform group-hover:scale-110" style={{ color: link.color }} />
             <div className="min-w-0">
-              <p className="text-[10px] font-bold text-foreground transition-colors truncate" style={{ color: compact ? undefined : link.color }}>{link.label}</p>
-              <p className="text-[9px] text-muted-foreground font-mono truncate">{link.detail}</p>
+              <p className="text-sm font-bold text-foreground transition-colors truncate" style={{ color: compact ? undefined : link.color }}>{link.label}</p>
+              <p className="text-xs text-muted-foreground truncate">{link.detail}</p>
             </div>
             <svg viewBox="0 0 24 24" className="ml-auto h-3 w-3 shrink-0 text-muted-foreground transition-all group-hover:translate-x-0.5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M7 17L17 7M17 7H7M17 7v10" /></svg>
           </a>

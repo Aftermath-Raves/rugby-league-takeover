@@ -41,10 +41,10 @@ export default function AdminOverviewCharts({ regData, revData, pieData }) {
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h3 className="text-[10px] font-bold uppercase tracking-[0.25em] text-slate-200">
-                  Registration Signups
+                  Interest registrations
                 </h3>
                 <p className="text-[9px] font-mono text-slate-300 mt-0.5">
-                  Last 7 data points
+                  Last 7 days · local time
                 </p>
               </div>
             </div>
@@ -59,8 +59,8 @@ export default function AdminOverviewCharts({ regData, revData, pieData }) {
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="hsl(217, 33%, 12%)" />
-                  <XAxis dataKey="date" stroke="#64748b" fontSize={10} tickLine={false} axisLine={false} />
-                  <YAxis stroke="#64748b" fontSize={10} tickLine={false} axisLine={false} allowDecimals={false} />
+                  <XAxis dataKey="date" stroke="#a6b3c9" fontSize={11} tickLine={false} axisLine={false} />
+                  <YAxis stroke="#a6b3c9" fontSize={11} tickLine={false} axisLine={false} allowDecimals={false} />
                   <Tooltip content={<ChartTooltipContent />} />
                   <Area
                     type="monotone"
@@ -90,10 +90,10 @@ export default function AdminOverviewCharts({ regData, revData, pieData }) {
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h3 className="text-[10px] font-bold uppercase tracking-[0.25em] text-slate-200">
-                  Revenue Stream (AUD)
+                  Paid orders (AUD)
                 </h3>
                 <p className="text-[9px] font-mono text-slate-300 mt-0.5">
-                  Last 7 data points
+                  Last 7 days · local time
                 </p>
               </div>
               <div className="flex items-center gap-1.5 px-2 py-1 bg-accent/5 border border-accent/10">
@@ -112,10 +112,10 @@ export default function AdminOverviewCharts({ regData, revData, pieData }) {
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="hsl(217, 33%, 12%)" />
-                  <XAxis dataKey="date" stroke="#64748b" fontSize={10} tickLine={false} axisLine={false} />
-                  <YAxis stroke="#64748b" fontSize={10} tickLine={false} axisLine={false} />
+                  <XAxis dataKey="date" stroke="#a6b3c9" fontSize={11} tickLine={false} axisLine={false} />
+                  <YAxis stroke="#a6b3c9" fontSize={11} tickLine={false} axisLine={false} />
                   <Tooltip content={<ChartTooltipContent />} />
-                  <Bar dataKey="Sales" fill="url(#cmdRevGrad)" radius={[2, 2, 0, 0]} />
+                  <Bar dataKey="Sales" fill="url(#cmdRevGrad)" radius={[5, 5, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -136,7 +136,7 @@ export default function AdminOverviewCharts({ regData, revData, pieData }) {
             <h3 className="text-[10px] font-bold uppercase tracking-[0.25em] text-muted-foreground mb-4">
               Order Status Distribution
             </h3>
-            <div className="h-[220px] w-full">
+            <div className="h-[320px] sm:h-[260px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
@@ -155,9 +155,9 @@ export default function AdminOverviewCharts({ regData, revData, pieData }) {
                   </Pie>
                   <Tooltip content={<ChartTooltipContent />} />
                   <Legend
-                    formatter={(value) => (
+                    formatter={(value, entry) => (
                       <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                        {value}
+                        {String(value).replaceAll("_", " ")} · {entry.payload?.value}
                       </span>
                     )}
                   />

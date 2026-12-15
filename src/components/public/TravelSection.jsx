@@ -10,8 +10,9 @@ import { isLikelyBotSubmission, normalizeInterestRegistration } from "@/lib/publ
 import { toast } from "@/components/ui/use-toast";
 import { appParams } from "@/lib/app-params";
 import SectionHeader from "./SectionHeader";
-import { motion } from "framer-motion";
-import { Heart, Loader2, Plane, ShieldCheck, ArrowRight, ArrowLeft, CheckCircle2, Info } from "lucide-react";
+import "./vegas-week.css";
+import { Loader2, Plane, ArrowRight, ArrowLeft, CheckCircle2, ArrowUpRight, Check, Pencil, Mail, CalendarDays } from "lucide-react";
+import { lightImpact, selectionChanged, successImpact, errorImpact } from "@/lib/native/haptics";
 import { hideBrokenImage } from "@/lib/img-fallback";
 
 const teams = ["Eels", "Tigers", "Titans", "Storm", "Leopards", "Bulls", "Other"];
@@ -24,7 +25,7 @@ function TextWithLinks({ text, className }) {
   return (
     <p className={className}>
       {parts.map((part, i) =>
-        urlRegex.test(part) ? (
+        i % 2 === 1 ? (
           <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-2 break-all hover:text-accent transition-colors">
             {part}
           </a>
@@ -34,70 +35,91 @@ function TextWithLinks({ text, className }) {
   );
 }
 
-// Long package itineraries get clamped to a tidy preview with a Read more
-// toggle, so the cards stay a uniform, readable height. The toggle only
-// appears when the text actually overflows the collapsed height.
-const COLLAPSED_MAX_PX = 168;
+function PackageArtwork({ pkg, index }) {
+  return (
+    <div className="journey-art">
+      {pkg.image_url && (
+        <img src={pkg.image_url} alt="" loading="lazy" onError={hideBrokenImage} className="week-photo" />
+      )}
+      <div aria-hidden="true" className="journey-route">
+        <svg viewBox="0 0 160 42" fill="none" focusable="false" aria-hidden="true">
+          <circle r="3" cy="36" cx="5" fill="currentColor" />
+          <path d="M12 34Q71 -19 149 28" stroke="currentColor" strokeWidth="1.5" strokeDasharray="4 5" />
+          <path d="M151 16 153 25 160 28 153 30 151 40 149 30 142 28 149 25Z" fill="currentColor" />
+        </svg>
+        <Plane size={24} strokeWidth={2} />
+        <strong>LAS</strong>
+      </div>
+      <span className="journey-number" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+    </div>
+  );
+}
 
-function ClampedDescription({ text, className }) {
-  const ref = useRef(null);
+function PackageDetails({ description }) {
   const [expanded, setExpanded] = useState(false);
-  const [clampable, setClampable] = useState(false);
-
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    // scrollHeight is the full content height even while overflow is hidden.
-    setClampable(el.scrollHeight > COLLAPSED_MAX_PX + 12);
-  }, [text]);
-
+  const short = description?.length > 270 && !expanded;
+  // Render only visible text. Hidden links must never enter the tab order.
+  const preview = short ? description.slice(0, 270).replace(/\S*$/, "").trim() : "";
+  if (!description) return null;
   return (
     <div className="mt-3">
-      <div
-        ref={ref}
-        style={{ maxHeight: expanded ? "none" : `${COLLAPSED_MAX_PX}px`, overflow: "hidden" }}
-        className="relative"
-      >
-        <TextWithLinks text={text} className={className} />
-        {clampable && !expanded && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-card to-transparent" />
-        )}
-      </div>
-      {clampable && (
-        <button
-          type="button"
-          onClick={() => setExpanded((v) => !v)}
-          className="mt-2 text-[10px] font-bold uppercase tracking-[0.2em] text-primary hover:text-accent transition-colors cursor-pointer"
-        >
-          {expanded ? "Show less" : "Read more"}
+      <TextWithLinks text={preview ? preview + " …" : description} className="whitespace-pre-line text-sm leading-6 text-muted-foreground" />
+      {(preview || expanded) && (
+        <button type="button" aria-expanded={expanded} onClick={() => { selectionChanged(); setExpanded((v) => !v); }} className="min-h-11 text-sm font-semibold text-accent hover:underline">
+          {expanded ? "Show less" : "Read full itinerary"}
         </button>
       )}
     </div>
   );
 }
 
-// Fade up variants
-const cardVariants = {
-  hidden: { opacity: 0, y: 25 },
-  show: (index) => ({
-    opacity: 1,
-    y: 0,
-    transition: {
-      type: "spring",
-      stiffness: 110,
-      damping: 15,
-      delay: index * 0.1,
-    }
-  })
+const party = { solo: "Flying solo", group: "With friends", family: "With family" };
+const budgets = {
+  "budget-low": "$2,000 – $4,000",
+  "budget-mid": "$4,000 – $6,000",
+  "budget-high": "$6,000+",
+};
+const emptyForm = {
+  name: "", phone: "", email: "", postcode: "", team_supported: "", trip_details: "",
+  consent_to_contact: false, website: "", travel_type: "", budget_range: "",
+  fan_events_only: false, package_name: "",
 };
 
-const defaultPackages = [
-  { name: "Vegas Supporter Pack", description: "Flights, premium accommodation, match tickets, and official fan meetup party passes.", is_coming_soon: true, sort_order: 1 },
-  { name: "Sin City VIP Experience", description: "Vegas Strip 5-star suites, Allegiant Stadium lower-bowl hospitality seats, and VIP pool party access.", is_coming_soon: true, sort_order: 2 },
-  { name: "Mates & Social Clubs Tour", description: "Special discounts for groups of 8+, Allegiant Stadium suite upgrades, and private transfers.", is_coming_soon: true, sort_order: 3 },
+function tripSummary(data) {
+  if (data.fan_events_only) return "[Travel Type: N/A] [Budget: N/A] [Fan Events Only: Yes]";
+  return [
+    "[Travel Type: " + (data.travel_type || "N/A") + "]",
+    "[Budget: " + (data.budget_range || "N/A") + "]",
+    "[Fan Events Only: No]",
+    data.package_name && "[Package: " + data.package_name + "]",
+  ].filter(Boolean).join(" ");
+}
+
+const contacts = [
+  { key: "name", label: "Full name", autoComplete: "name", required: true, maxLength: 120, pattern: ".*\\S.*" },
+  { key: "email", label: "Email address", type: "email", autoComplete: "email", required: true, maxLength: 200, pattern: ".+@.+\\..+" },
+  { key: "phone", label: "Phone", type: "tel", autoComplete: "tel", maxLength: 40 },
+  { key: "postcode", label: "Postcode", autoComplete: "postal-code", maxLength: 20 },
 ];
 
-export default function TravelSection({ packages, settings = {} }) {
+function TripSelect({ id, label, value, options, onChange, placeholder, optional }) {
+  return (
+    <div className="min-w-0">
+      <label htmlFor={id}>{label}</label>
+      <Select value={value || ""} onValueChange={onChange}>
+        <SelectTrigger id={id} aria-required={!optional}>
+          <SelectValue placeholder={placeholder} />
+        </SelectTrigger>
+        <SelectContent className="max-w-[min(90vw,var(--radix-select-content-available-width))]">
+          {optional && <SelectItem value="unspecified">{placeholder}</SelectItem>}
+          {options.map(([key, text]) => <SelectItem key={key} value={key} className="min-h-11 text-sm [overflow-wrap:anywhere]">{text}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+export default function TravelSection({ packages = [], settings = {} }) {
   // Admin-editable in Site Content → Travel. Falls back to the long-standing
   // address so the "Email agent" button is never dead if the setting is blank.
   // Anything that isn't a plain address is ignored rather than pasted into a
@@ -110,24 +132,17 @@ export default function TravelSection({ packages, settings = {} }) {
   })();
   // The address is used literally (the regex above already rejects anything
   // needing escaping); percent-encoding "@" trips up some mail clients.
-  const agentMailto = `mailto:${agentEmail}?subject=${encodeURIComponent("Vegas Travel Package Enquiry")}`;
-  const emptyForm = { 
-    name: "", 
-    phone: "", 
-    email: "", 
-    postcode: "", 
-    team_supported: "", 
-    trip_details: "", 
-    consent_to_contact: false, 
-    website: "",
-    travel_type: "",
-    budget_range: "",
-    fan_events_only: false
-  };
   const [form, setForm] = useState(emptyForm);
-  const [_submitted, setSubmitted] = useState(false);
   const [step, setStep] = useState(1);
+  const heading = useRef(null);
+  const registration = useRef(null);
+  const changedStep = useRef(false);
   const queryClient = useQueryClient();
+  const plans = packages.filter((pkg) => pkg?.name && pkg.is_published !== false);
+  const packageOptions = [...new Set(plans.map((pkg) => pkg.name))];
+  const notesLimit = Math.max(0, 999 - tripSummary(form).length);
+  const notesOverLimit = !form.fan_events_only && form.trip_details.length > notesLimit;
+  const preferencesMissing = !form.team_supported || (!form.fan_events_only && !form.travel_type);
 
   const { data: dbTeams = [] } = useQuery({
     queryKey: ["teams"],
@@ -139,499 +154,259 @@ export default function TravelSection({ packages, settings = {} }) {
   const teamOptions = useMemo(() => {
     const managed = dbTeams.filter((t) => t?.is_active !== false && t?.name).map((t) => t.name);
     const base = managed.length ? managed : teams;
-    return [...base.filter((t) => t !== "Other"), "Other"];
+    return [...new Set(base.filter((t) => t !== "Other")), "Other"];
   }, [dbTeams]);
-
-  const richPackages = useMemo(() => {
-    const list = packages.length ? packages : defaultPackages;
-    const details = [
-      {
-        ideal_fan: "Passionate Supporter",
-        inclusions: ["3-Star Strip Hotel Accommodation", "Official Match Tickets", "Pool Party Event Ticket"],
-        status: "Registering Now",
-        image: "https://images.unsplash.com/photo-1605833556294-ea5c7a74f57d?auto=format&fit=crop&w=600&q=80"
-      },
-      {
-        ideal_fan: "VIP & Hospitality Fans",
-        inclusions: ["5-Star Strip Luxury Suites", "Vegas VIP Match Seating", "Exclusive Pool Lounge VIP Ticket"],
-        status: "Registering Now",
-        image: "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=600&q=80"
-      },
-      {
-        ideal_fan: "Groups & Footy Clubs",
-        inclusions: ["Group Airfare Discounts", "Allegiant Stadium Suite Upgrade Options", "Dedicated Host Support"],
-        status: "Registering Now",
-        image: "https://images.unsplash.com/photo-1511632765486-a01980e01a18?auto=format&fit=crop&w=600&q=80"
-      }
-    ];
-    return list.map((pkg, idx) => ({
-      ...pkg,
-      ideal_fan: pkg.ideal_fan || details[idx % 3].ideal_fan,
-      inclusions: pkg.inclusions || details[idx % 3].inclusions,
-      status: pkg.status || details[idx % 3].status,
-      image_url: pkg.image_url || details[idx % 3].image,
-    }));
-  }, [packages]);
 
   const mutation = useMutation({
     mutationFn: async (data) => {
-      if (!appParams.hasBase44Config) return { skipped: true };
+      if (!appParams.hasBase44Config) throw new Error("Registration is temporarily unavailable.");
       if (isLikelyBotSubmission(data)) return { skipped: true };
-      
-      const tripNote = `[Travel Type: ${data.travel_type || "N/A"}] [Budget: ${data.budget_range || "N/A"}] [Fan Events Only: ${data.fan_events_only ? "Yes" : "No"}] ${data.trip_details || ""}`;
       const clean = normalizeInterestRegistration({
         ...data,
-        trip_details: tripNote
+        trip_details: [tripSummary(data), !data.fan_events_only && data.trip_details.trim()].filter(Boolean).join(" "),
       });
-      const response = await base44.functions.invoke("submitRegistration", { ...clean, website: data.website, fan_events_only: data.fan_events_only || false });
+      const response = await base44.functions.invoke("submitRegistration", { ...clean, website: data.website, fan_events_only: data.fan_events_only });
       return response.data;
     },
     onSuccess: () => {
+      successImpact();
       queryClient.invalidateQueries({ queryKey: ["registrations"] });
-      setSubmitted(true);
-      setStep(4);
+      goTo(4);
     },
     onError: (error) => {
+      errorImpact();
       toast({ title: "Registration failed", description: error.message, variant: "destructive" });
     },
   });
 
-  const nextStep = () => {
-    if (step === 1) {
-      if (!form.name || !form.email) return;
-    }
-    if (step === 2) {
-      if (!form.travel_type || !form.team_supported) return;
-    }
-    setStep((s) => s + 1);
+  const goTo = (next) => {
+    changedStep.current = true;
+    setStep(next);
   };
 
-  const prevStep = () => {
-    setStep((s) => Math.max(1, s - 1));
+  useLayoutEffect(() => {
+    if (!changedStep.current) return;
+    changedStep.current = false;
+    heading.current?.focus({ preventScroll: true });
+    registration.current?.scrollIntoView({ block: "start" });
+  }, [step]);
+
+  const pickPackage = (event, name) => {
+    event.preventDefault();
+    if (mutation.isPending) return;
+    selectionChanged();
+    setForm({ ...(step === 4 ? emptyForm : form), package_name: name, fan_events_only: false, consent_to_contact: false });
+    if (step === 1 || step === 2) {
+      heading.current?.focus({ preventScroll: true });
+      registration.current?.scrollIntoView({ block: "start" });
+    } else goTo(step === 4 ? 1 : 2);
   };
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    if (!form.consent_to_contact) return;
-    mutation.mutate(form);
+  const handleSubmit = (event) => {
+    event.preventDefault();
+    if (step === 1) return goTo(2);
+    if (preferencesMissing || notesOverLimit) return;
+    if (step === 2) return goTo(3);
+    if (step === 3 && form.consent_to_contact && !mutation.isPending) mutation.mutate(form);
   };
 
-  const handleReset = () => {
-    setForm(emptyForm);
-    setSubmitted(false);
-    setStep(1);
-  };
+  const update = (key) => (value) => setForm((prev) => ({ ...prev, [key]: value, consent_to_contact: false }));
+  const review = [
+    ...contacts.map(({ key, label }) => [label, form[key]]),
+    ["Updates", form.fan_events_only ? "Fan events only" : "Travel and fan events"],
+    ["Team", form.team_supported],
+    ...(!form.fan_events_only ? [
+      ["Package", form.package_name || "Open to options"],
+      ["Travelling", party[form.travel_type]],
+      ["AUD per person", budgets[form.budget_range]],
+      ["Notes", form.trip_details],
+    ] : []),
+  ].filter(([, value]) => value);
 
   return (
-    <section className="relative border-t border-border bg-background/85 px-5 py-24 md:px-8 md:py-32 overflow-hidden">
-      {/* Laser glow background element */}
-      <div className="absolute bottom-0 right-0 w-[450px] h-[450px] bg-primary/[0.03] rounded-full blur-[100px] pointer-events-none" />
-
-      <div className="mx-auto max-w-7xl relative z-10">
-        <SectionHeader eyebrow={settings.travel_eyebrow || "Travel Packages"} title={settings.travel_title || "Vegas Supporter Packages"}>
-          {settings.travel_description || "Premium flights, tickets, accommodation packages are dropping soon. Register your interest below to secure your spot."}
+    <section className="rlt-week journey-week">
+      <div className="mx-auto max-w-7xl">
+        <SectionHeader eyebrow={settings.travel_eyebrow || "Travel packages"} title={settings.travel_title || "Vegas supporter packages"}>
+          {settings.travel_description || "Explore the options or register for updates on fan events and meetups."}
         </SectionHeader>
-        
-        {/* Packages Grid with detailed Lead Cards. items-start so each card
-            sizes to its own content instead of stretching to the tallest one
-            (which left big empty gaps above the buttons on shorter cards). */}
-        <div className="grid gap-6 md:grid-cols-3 mt-12 items-start">
-          {richPackages.map((pkg, index) => (
-            <motion.div 
-              key={pkg.id || index}
-              variants={cardVariants}
-              initial="hidden"
-              whileInView="show"
-              viewport={{ once: true, margin: "-40px" }}
-              custom={index}
-              className="group relative flex flex-col border border-border bg-card/45 cmd-glass hover:-translate-y-2 hover:border-primary/50 hover:shadow-[0_0_20px_rgba(249,115,22,0.1)] transition-all duration-500 overflow-hidden"
-            >
-              {/* Image banner inside package */}
-              {pkg.image_url && (
-                <div className="aspect-[16/10] overflow-hidden border-b border-border/50 bg-secondary/15 relative">
-                  <img 
-                    src={pkg.image_url} 
-                    alt={pkg.name} 
-                    loading="lazy"
-                    onError={hideBrokenImage}
-                    className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105" 
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#030512]/95 via-transparent to-transparent opacity-60" />
-                  
-                  {/* Ideal for badge overlay */}
-                  <span className="absolute top-3 left-3 bg-primary/80 border border-primary/20 backdrop-blur-md px-2 py-0.5 text-[8.5px] font-mono font-bold uppercase tracking-wider text-white">
-                    Ideal For: {pkg.ideal_fan}
-                  </span>
+        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+          {plans.map((pkg, index) => (
+            <article key={pkg.id || index} className="week-panel journey-package" data-picked={form.package_name === pkg.name && !form.fan_events_only}>
+              <PackageArtwork pkg={pkg} index={index} />
+              <div className="flex min-w-0 flex-1 flex-col p-5 sm:p-6">
+                <div className="week-kicker mb-3 flex flex-wrap items-center gap-2">
+                  {pkg.status || (pkg.is_coming_soon !== false ? "Coming soon" : "Available now")}
+                  {form.package_name === pkg.name && !form.fan_events_only && <span className="inline-flex items-center gap-1 text-emerald-300"><Check size={14} /> Selected</span>}
                 </div>
-              )}
-              
-              <div className="p-6 flex-1 flex flex-col justify-between">
-                <div>
-                  <p className="mb-2 text-[10px] font-mono font-bold uppercase tracking-[0.25em] text-primary flex items-center gap-1.5">
-                    <Plane className="h-3.5 w-3.5" />
-                    <span>Package Tier 0{index + 1}</span>
-                  </p>
-                  <h3 className="font-display text-2xl uppercase leading-none text-foreground group-hover:text-primary transition-colors duration-300">
-                    {pkg.name}
-                  </h3>
-                  <ClampedDescription text={pkg.description} className="text-xs leading-relaxed text-muted-foreground whitespace-pre-line" />
-
-
-                </div>
-                
-                {/* Action Buttons */}
-                <div className="mt-5 grid grid-cols-2 gap-2">
+                <h3 className="font-display text-3xl uppercase leading-tight">{pkg.name}</h3>
+                {pkg.ideal_fan && <p className="mt-2 text-sm font-medium">{pkg.ideal_fan}</p>}
+                <div className="flex-1"><PackageDetails description={pkg.description} /></div>
+                <div className="week-perforation mt-5 flex flex-wrap gap-2 pt-4">
+                  {pkg.booking_url && (
+                    <a onClick={lightImpact} href={pkg.booking_url} target="_blank" rel="noopener noreferrer" className="week-link gold w-full">
+                      {pkg.booking_label || "Book now"} <ArrowUpRight size={16} />
+                    </a>
+                  )}
                   <a
                     href="#travel-registration"
-                    onClick={(e) => { e.preventDefault(); document.getElementById("travel-registration")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
-                    className="flex items-center justify-center gap-1.5 border border-primary bg-primary/10 px-3 py-2.5 text-[10px] font-bold uppercase tracking-wider text-primary hover:bg-primary hover:text-primary-foreground transition-all cursor-pointer"
+                    aria-disabled={mutation.isPending}
+                    onClick={(event) => pickPackage(event, pkg.name)}
+                    className={pkg.booking_url ? "week-link grow" : "week-link gold grow"}
                   >
-                    Register Interest
+                    Register interest <ArrowRight size={16} />
                   </a>
-                  <a
-                    href={agentMailto}
-                    className="flex items-center justify-center gap-1.5 border border-border bg-muted/10 px-3 py-2.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground hover:border-accent hover:text-accent transition-all"
-                  >
-                    Email Agent
+                  <a onClick={lightImpact} href={`mailto:${agentEmail}?subject=${encodeURIComponent("Vegas travel enquiry – " + pkg.name)}`} className="week-link grow">
+                    Email agent <Mail size={16} />
                   </a>
-                </div>
-
-                {/* Direct booking / promo click-through (admin-set per package) */}
-                {pkg.booking_url && (
-                  <a
-                    href={pkg.booking_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-2 flex items-center justify-center gap-1.5 border border-accent bg-accent/10 px-3 py-2.5 text-[10px] font-bold uppercase tracking-wider text-accent hover:bg-accent hover:text-accent-foreground transition-all"
-                  >
-                    {pkg.booking_label || "Book Now"}
-                    <ArrowRight className="h-3 w-3" />
-                  </a>
-                )}
-
-                {/* Status Indicator */}
-                <div className="mt-4 border-t border-border/30 pt-4 flex items-center justify-between">
-                  <span className="text-[9px] font-mono font-bold uppercase tracking-[0.25em] text-muted-foreground">
-                    Status
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <span className="relative flex h-2 w-2">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-accent"></span>
-                    </span>
-                    <span className="text-[9.5px] font-mono font-bold uppercase tracking-[0.15em] text-accent animate-pulse">
-                      {pkg.status}
-                    </span>
-                  </div>
                 </div>
               </div>
-            </motion.div>
+            </article>
           ))}
         </div>
-
-        {/* Lead/Registration Stepper Form Block */}
-        <div id="travel-registration" style={{ scrollMarginTop: "96px" }} className="mt-16 border border-border bg-card/45 cmd-glass p-6 md:p-10 relative overflow-hidden shadow-2xl">
-          {/* Top accent line */}
-          <div className="absolute top-0 left-0 right-0 h-[2.5px] cmd-accent-bar animate-pulse" />
-
-          <div className="grid gap-8 md:grid-cols-[0.8fr_1.2fr] relative z-10">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[0.35em] text-primary flex items-center gap-1.5 font-mono">
-                <Heart className="h-3.5 w-3.5 text-accent animate-pulse" />
-                <span>{settings.registration_eyebrow || "SUPPORTER DROP"}</span>
-              </p>
-              
-              <h3 className="mt-4 font-display text-4xl uppercase leading-[0.95] text-foreground">
-                {settings.registration_title || "Register Your Travel Interest."}
-              </h3>
-              
-              <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
-                Ensure you are the first Fan/s contacted when Events and Fan Meetups drop. Also register your interest in any of the travel packages we have on offer.
-              </p>
-
-              {/* Progress Steps Indicators */}
-              <div className="mt-8 space-y-3.5 border-t border-border/30 pt-6">
-                {[
-                  { stepNum: 1, label: "Contact Information" },
-                  { stepNum: 2, label: "Trip Preferences" },
-                  { stepNum: 3, label: "Review & Confirmation" },
-                ].map((s) => (
-                  <div key={s.stepNum} className="flex items-center gap-3">
-                    <div className={`h-6 w-6 rounded-none flex items-center justify-center text-[10px] font-mono font-bold border transition-all ${
-                      step === s.stepNum 
-                        ? "border-primary bg-primary/10 text-primary" 
-                        : step > s.stepNum 
-                          ? "border-emerald-500 bg-emerald-500/10 text-emerald-400" 
-                          : "border-border text-slate-500"
-                    }`}>
-                      {step > s.stepNum ? "✓" : s.stepNum}
-                    </div>
-                    <span className={`text-[10px] font-mono font-bold uppercase tracking-wider transition-colors ${
-                      step === s.stepNum ? "text-foreground" : "text-muted-foreground"
-                    }`}>{s.label}</span>
-                  </div>
-                ))}
-              </div>
-
-              {step === 4 && (
-                <div className="mt-6 border border-emerald-500/30 bg-emerald-500/10 p-4 text-[11px] font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-2">
-                  <ShieldCheck className="h-5 w-5 text-emerald-500 shrink-0" />
-                  <span>Your interest is registered successfully!</span>
-                </div>
-              )}
+        <div id="travel-registration" ref={registration} tabIndex={-1} style={{ scrollMarginTop: "calc(96px + var(--safe-top))" }} className="week-panel journey-form mt-8 grid lg:grid-cols-[minmax(0,.8fr)_minmax(0,1.4fr)]">
+          <aside className="journey-side min-w-0 rounded-t-2xl border-b border-dashed border-white/20 bg-gradient-to-br from-primary/10 to-transparent p-5 sm:p-8 lg:rounded-l-2xl lg:rounded-tr-none lg:border-b-0 lg:border-r">
+            <p className="week-kicker flex items-center gap-2"><CalendarDays size={17} /> {settings.registration_eyebrow || "Fan updates"}</p>
+            <h3 className="mt-3 font-display text-3xl uppercase leading-tight lg:text-4xl">
+              {settings.registration_title || "Register your interest"}
+            </h3>
+            <p className="mt-3 text-sm leading-6 text-muted-foreground">
+              Choose travel and event updates or just the meetups. No booking or payment required.
+            </p>
+            <div className="journey-progress" aria-hidden="true">
+              <div style={{ transform: "scaleX(" + Math.min(step / 3, 1) + ")" }} />
             </div>
-
-            {/* Registration Input Form Wizard */}
-            <div className="min-h-[300px] flex flex-col justify-between">
-              {step === 1 && (
-                <div className="space-y-4">
-                  <h4 className="text-xs font-bold uppercase tracking-widest text-slate-300 mb-2 border-b border-border/20 pb-1.5">Step 1: Your Details</h4>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div>
-                      <label htmlFor="travel-name" className="sr-only">Full Name</label>
-                      <Input 
-                        id="travel-name"
-                        required 
-                        placeholder="Full Name *" 
-                        value={form.name} 
-                        onChange={(e) => setForm({ ...form, name: e.target.value })} 
-                        className="h-11 rounded-none bg-background/50 border-border text-sm" 
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="travel-phone" className="sr-only">Phone Number</label>
-                      <Input 
-                        id="travel-phone"
-                        placeholder="Phone Number" 
-                        value={form.phone} 
-                        onChange={(e) => setForm({ ...form, phone: e.target.value })} 
-                        className="h-11 rounded-none bg-background/50 border-border text-sm" 
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="travel-email" className="sr-only">Email Address</label>
-                      <Input 
-                        id="travel-email"
-                        required 
-                        type="email" 
-                        placeholder="Email Address *" 
-                        value={form.email} 
-                        onChange={(e) => setForm({ ...form, email: e.target.value })} 
-                        className="h-11 rounded-none bg-background/50 border-border text-sm" 
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="travel-postcode" className="sr-only">Postcode</label>
-                      <Input 
-                        id="travel-postcode"
-                        placeholder="Postcode" 
-                        value={form.postcode} 
-                        onChange={(e) => setForm({ ...form, postcode: e.target.value })} 
-                        className="h-11 rounded-none bg-background/50 border-border text-sm" 
-                      />
-                    </div>
-                  </div>
-                  
-                  <div className="pt-6 flex justify-end">
-                    <Button 
-                      type="button" 
-                      onClick={nextStep}
-                      disabled={!form.name || !form.email}
-                      className="px-6 h-11 rounded-none bg-primary text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    >
-                      <span>Preferences</span>
-                      <ArrowRight className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              {step === 2 && (
-                <div className="space-y-4">
-                  <h4 className="text-xs font-bold uppercase tracking-widest text-slate-300 mb-2 border-b border-border/20 pb-1.5">Step 2: Travel Preferences</h4>
-                  
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Select required value={form.travel_type} onValueChange={(value) => setForm({ ...form, travel_type: value })}>
-                      <SelectTrigger aria-label="Travel Party Setup" className="h-11 rounded-none bg-background/50 border-border text-left text-xs uppercase tracking-wider text-muted-foreground focus:ring-primary">
-                        <SelectValue placeholder="Travel Party Setup *" />
-                      </SelectTrigger>
-                      <SelectContent className="bg-card border-border rounded-none">
-                        <SelectItem value="solo" className="rounded-none uppercase text-[10px] tracking-wider font-semibold">Travelling Solo</SelectItem>
-                        <SelectItem value="group" className="rounded-none uppercase text-[10px] tracking-wider font-semibold">Travelling with Friends</SelectItem>
-                        <SelectItem value="family" className="rounded-none uppercase text-[10px] tracking-wider font-semibold">Travelling with Family</SelectItem>
-                      </SelectContent>
-                    </Select>
-
-                    <Select required value={form.budget_range} onValueChange={(value) => setForm({ ...form, budget_range: value })}>
-                      <SelectTrigger aria-label="Expected Budget" className="h-11 rounded-none bg-background/50 border-border text-left text-xs uppercase tracking-wider text-muted-foreground focus:ring-primary">
-                        <SelectValue placeholder="Expected Budget (AUD)" />
-                      </SelectTrigger>
-                      <SelectContent className="bg-card border-border rounded-none">
-                        <SelectItem value="budget-low" className="rounded-none uppercase text-[10px] tracking-wider font-semibold">$2,000 - $4,000 pp</SelectItem>
-                        <SelectItem value="budget-mid" className="rounded-none uppercase text-[10px] tracking-wider font-semibold">$4,000 - $6,000 pp</SelectItem>
-                        <SelectItem value="budget-high" className="rounded-none uppercase text-[10px] tracking-wider font-semibold">$6,000+ pp</SelectItem>
-                      </SelectContent>
-                    </Select>
-
-                    <Select required value={form.team_supported} onValueChange={(value) => setForm({ ...form, team_supported: value })}>
-                      <SelectTrigger aria-label="NRL Team You Support" className="h-11 rounded-none bg-background/50 border-border text-left text-xs uppercase tracking-wider text-muted-foreground focus:ring-primary sm:col-span-2">
-                        <SelectValue placeholder="NRL Team You Support *" />
-                      </SelectTrigger>
-                      <SelectContent className="bg-card border-border rounded-none">
-                        {teamOptions.map((team) => (
-                          <SelectItem key={team} value={team} className="rounded-none uppercase text-[10px] tracking-wider font-semibold">
-                            {team}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-
-                    <div className="sm:col-span-2">
-                      <label htmlFor="travel-trip-details" className="sr-only">Trip Details</label>
-                      <Textarea
-                        id="travel-trip-details"
-                        placeholder="Tell us about the Vegas trip you are after (preferred airline, hotels, custom extensions)..."
-                        value={form.trip_details}
-                        onChange={(e) => setForm({ ...form, trip_details: e.target.value })}
-                        maxLength={1000}
-                        rows={3}
-                        className="min-h-20 rounded-none bg-background/50 border-border text-sm resize-none"
-                      />
-                    </div>
-
-                    <div className="sm:col-span-2">
-                      <label className="flex items-start gap-3 border border-border bg-background/30 p-3 text-[10.5px] leading-relaxed text-muted-foreground select-none cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={form.fan_events_only}
-                          onChange={(e) => setForm({ ...form, fan_events_only: e.target.checked })}
-                          className="mt-0.5 h-[18px] w-[18px] rounded-none border-border bg-background/40 checked:bg-primary accent-primary focus:ring-2 focus:ring-primary"
-                        />
-                        <span>Send me Fan events info only <span className="text-slate-500">(skip travel packages, just events &amp; meetups)</span></span>
-                      </label>
-                    </div>
-                  </div>
-
-                  <div className="pt-6 flex justify-between">
-                    <Button 
-                      type="button" 
-                      onClick={prevStep}
-                      className="px-6 h-11 rounded-none border border-border bg-transparent text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer text-muted-foreground hover:text-foreground"
-                    >
-                      <ArrowLeft className="h-4 w-4" />
-                      <span>Back</span>
-                    </Button>
-                    <Button 
-                      type="button" 
-                      onClick={nextStep}
-                      disabled={!form.travel_type || !form.team_supported}
-                      className="px-6 h-11 rounded-none bg-primary text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    >
-                      <span>Review Details</span>
-                      <ArrowRight className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              {step === 3 && (
-                <form onSubmit={handleSubmit} className="space-y-4">
-                  <h4 className="text-xs font-bold uppercase tracking-widest text-slate-300 mb-2 border-b border-border/20 pb-1.5">Step 3: Review & Confirm</h4>
-                  
-                  {/* Summary of entries */}
-                  <div className="border border-border bg-background/40 p-4 font-mono text-[10px] space-y-2 text-slate-300">
-                    <div><span className="text-primary font-bold">NAME:</span> {form.name}</div>
-                    <div><span className="text-primary font-bold">EMAIL:</span> {form.email}</div>
-                    <div><span className="text-primary font-bold">PARTY:</span> {form.travel_type ? form.travel_type.toUpperCase() : "—"}</div>
-                    <div><span className="text-primary font-bold">BUDGET:</span> {form.budget_range ? form.budget_range.replace("budget-", "").toUpperCase() : "—"}</div>
-                    {form.fan_events_only && (
-                      <div><span className="text-primary font-bold">FAN EVENTS ONLY:</span> Yes — skip travel packages, send event &amp; meetup info only</div>
+            <ol aria-label="Registration progress" className="journey-steps mt-4">
+              {["Contact", "Trip", "Review"].map((label, i) => {
+                const done = step > i + 1;
+                return (
+                  <li key={label} aria-current={step === i + 1 ? "step" : undefined} className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground aria-[current=step]:text-foreground sm:gap-3 sm:text-sm">
+                    <span className={"flex h-6 w-6 shrink-0 items-center justify-center rounded-lg sm:h-8 sm:w-8 " + (done ? "bg-emerald-400/10 text-emerald-300" : step === i + 1 ? "bg-accent text-accent-foreground" : "border border-border")}>
+                      {done ? <Check size={16} /> : i + 1}
+                    </span>
+                    {label}
+                  </li>
+                );
+              })}
+            </ol>
+          </aside>
+          <div className="journey-fields min-w-0 p-5 sm:p-8">
+            {step !== 4 ? (
+              <form key={step} onSubmit={handleSubmit} className="grid gap-5">
+                <h4 ref={heading} tabIndex={-1}>{["Your details", "Your trip", "Check your details"][step - 1]}</h4>
+                {step === 1 && (
+                  <>
+                    {form.package_name && (
+                      <div className="flex items-center justify-between gap-2 rounded-xl bg-accent/10 pl-4 text-sm font-medium text-accent">
+                        {form.package_name}
+                        <button type="button" className="shrink-0 px-4 underline" onClick={() => update("package_name")("")}>Clear</button>
+                      </div>
                     )}
-                    <div><span className="text-primary font-bold">SUPPORT TEAM:</span> {form.team_supported}</div>
-                  </div>
-
-                  <input
-                    aria-hidden="true"
-                    tabIndex="-1"
-                    autoComplete="off"
-                    value={form.website}
-                    onChange={(e) => setForm({ ...form, website: e.target.value })}
-                    className="absolute left-[-9999px] opacity-0 h-0 overflow-hidden"
-                    name="website"
-                  />
-
-                  <label className="flex items-start gap-3 border border-border bg-background/30 p-4 text-[10.5px] leading-relaxed text-muted-foreground select-none">
-                    <input
-                      required
-                      type="checkbox"
-                      checked={form.consent_to_contact}
-                      onChange={(e) => setForm({ ...form, consent_to_contact: e.target.checked })}
-                      className="mt-0.5 h-[18px] w-[18px] rounded-none border-border bg-background/40 checked:bg-primary accent-primary focus:ring-2 focus:ring-primary"
-                    />
-                    <span>I agree to be contacted via email/phone regarding travel bookings, tickets updates, and supporter event releases.</span>
-                  </label>
-
-                  <div className="pt-6 flex justify-between">
-                    <Button 
-                      type="button" 
-                      onClick={prevStep}
-                      className="px-6 h-11 rounded-none border border-border bg-transparent text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer text-muted-foreground hover:text-foreground"
-                    >
-                      <ArrowLeft className="h-4 w-4" />
-                      <span>Back</span>
-                    </Button>
-                    <Button 
-                      type="submit"
-                      disabled={!form.consent_to_contact || mutation.isPending} 
-                      className="px-8 h-11 rounded-none bg-primary hover:bg-primary/95 text-white font-bold uppercase tracking-widest text-xs shadow-[0_0_15px_rgba(249,115,22,0.2)] flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      {mutation.isPending ? (
-                        <>
-                          <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                          <span>Registering...</span>
-                        </>
-                      ) : (
-                        <span>Confirm & Register</span>
-                      )}
-                    </Button>
-                  </div>
-                </form>
-              )}
-
-              {step === 4 && (
-                <div className="text-center py-6 space-y-5">
-                  <div className="flex justify-center">
-                    <div className="h-16 w-16 border-2 border-emerald-500 bg-emerald-500/10 flex items-center justify-center text-emerald-400">
-                      <CheckCircle2 className="h-9 w-9 text-emerald-400" />
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      {contacts.map(({ key, label, ...props }) => (
+                        <div key={key} className="min-w-0">
+                          <label htmlFor={"travel-" + key}>{label}{!props.required && <span className="font-normal text-muted-foreground"> (optional)</span>}</label>
+                          <Input id={"travel-" + key} name={key} {...props} value={form[key]} onChange={(e) => update(key)(e.target.value)} />
+                        </div>
+                      ))}
                     </div>
-                  </div>
-                  <div>
-                    <h4 className="font-display text-2xl uppercase tracking-wider text-foreground">Interest Confirmed!</h4>
-                    <p className="text-xs text-muted-foreground mt-2 max-w-sm mx-auto leading-relaxed">
-                      Expected response time is <span className="text-primary font-bold">24-48 hours</span>. A confirmation token has been dispatched to <span className="text-slate-300 font-mono font-bold">{form.email}</span>.
-                    </p>
-                  </div>
+                  </>
+                )}
 
-                  {/* Helpful info box */}
-                  <div className="border border-border/50 bg-secondary/10 p-4 text-[10px] text-muted-foreground font-mono leading-relaxed max-w-sm mx-auto flex items-start gap-2.5 text-left">
-                    <Info className="h-[18px] w-[18px] text-primary shrink-0" />
-                    <div>
-                      <span className="font-bold text-foreground">WHAT'S NEXT:</span> Keep tabs on your travel status directly in the <Link to="/account" className="text-primary underline">My Account Dashboard</Link>, and check out active flight/hotel coordination inside the community forum.
-                    </div>
-                  </div>
+                {step === 2 && (
+                  <>
+                    <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-background/30 p-4 text-sm">
+                      <input type="checkbox" checked={form.fan_events_only} onChange={(e) => { selectionChanged(); update("fan_events_only")(e.target.checked); }} />
+                      <span>
+                        <strong>Fan events only</strong>
+                        <span className="mt-1 block text-muted-foreground">Skip travel packages and just send me event and meetup news.</span>
+                      </span>
+                    </label>
+                    <TripSelect id="travel-team" label="Which team do you support?" placeholder="Choose a team" value={form.team_supported} options={teamOptions.map((team) => [team, team])} onChange={update("team_supported")} />
+                    {!form.fan_events_only && (
+                      <>
+                        {packageOptions.length > 0 && (
+                          <TripSelect optional id="travel-package" label="Preferred package (optional)" placeholder="Open to options"
+                            options={packageOptions.map((name) => [name, name])} value={form.package_name}
+                            onChange={(value) => update("package_name")(value === "unspecified" ? "" : value)}
+                          />
+                        )}
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <TripSelect id="travel-party" label="Who’s travelling?" placeholder="Choose a group" options={Object.entries(party)} value={form.travel_type} onChange={update("travel_type")} />
+                          <TripSelect optional id="travel-budget" label="AUD per person (optional)" placeholder="Undecided" options={Object.entries(budgets)} value={form.budget_range} onChange={(value) => update("budget_range")(value === "unspecified" ? "" : value)} />
+                        </div>
+                        <div>
+                          <label htmlFor="travel-trip-details">Trip notes (optional)</label>
+                          <Textarea
+                            id="travel-trip-details"
+                            placeholder="Preferred flights, hotels or extra nights"
+                            value={form.trip_details}
+                            onChange={(e) => update("trip_details")(e.target.value)}
+                            maxLength={notesLimit}
+                            rows={3}
+                            aria-describedby="travel-note-limit"
+                            aria-invalid={notesOverLimit}
+                          />
+                          <p id="travel-note-limit" className={"mt-2 text-right text-xs " + (notesOverLimit ? "text-rose-300" : "text-muted-foreground")}>
+                            {notesOverLimit ? "Shorten your notes to continue. " : ""}{form.trip_details.length} / {notesLimit}
+                          </p>
+                        </div>
+                      </>
+                    )}
+                  </>
+                )}
 
-                  <div className="pt-4">
-                    <button
-                      type="button"
-                      onClick={handleReset}
-                      className="px-6 py-2.5 border border-border text-[9px] font-bold uppercase tracking-wider text-muted-foreground hover:text-foreground cursor-pointer"
-                    >
-                      Submit Another
+                {step === 3 && (
+                  <>
+                    <dl className="grid gap-3 rounded-xl border border-border bg-background/30 p-4 text-sm">
+                      {review.map(([label, value]) => (
+                        <div key={label} className="grid gap-1 sm:grid-cols-[8rem_1fr]">
+                          <dt className="text-muted-foreground">{label}</dt>
+                          <dd className="min-w-0 whitespace-pre-wrap font-medium">{value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <button type="button" onClick={() => { selectionChanged(); goTo(1); }} disabled={mutation.isPending} className="flex w-fit items-center gap-2 text-sm font-semibold text-accent hover:underline">
+                      <Pencil size={16} /> Edit contact details
                     </button>
-                  </div>
+                    <input aria-hidden="true" tabIndex="-1" autoComplete="off" value={form.website} onChange={(e) => update("website")(e.target.value)} className="absolute left-[-9999px] h-0 overflow-hidden opacity-0" name="website" />
+                    <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-background/30 p-4 text-sm leading-6">
+                      <input required type="checkbox" disabled={mutation.isPending} checked={form.consent_to_contact} onChange={(e) => { selectionChanged(); setForm({ ...form, consent_to_contact: e.target.checked }); }} />
+                      <span>I agree to be contacted by email or phone about {form.fan_events_only ? "supporter events and meetups only." : "travel bookings, ticket updates and supporter events."}</span>
+                    </label>
+                    {!appParams.hasBase44Config && <p role="alert" className="text-sm text-accent">Registration is temporarily unavailable. Please try again later.</p>}
+                  </>
+                )}
+
+                <div className="week-perforation flex flex-wrap justify-between gap-2 pt-5">
+                  {step > 1 && (
+                    <Button type="button" variant="outline" onClick={() => goTo(step - 1)} disabled={mutation.isPending}>
+                      <ArrowLeft size={17} /> Back
+                    </Button>
+                  )}
+                  <Button
+                    type="submit"
+                    className="ml-auto"
+                    disabled={step === 2 ? preferencesMissing || notesOverLimit : step === 3 && (!form.consent_to_contact || mutation.isPending || !appParams.hasBase44Config)}
+                  >
+                    {mutation.isPending ? <><Loader2 className="animate-spin" /> Registering…</> :
+                      step === 3 ? "Register interest" : <>{step === 1 ? "Trip preferences" : "Review"} <ArrowRight size={17} /></>}
+                  </Button>
                 </div>
-              )}
-            </div>
+              </form>
+            ) : (
+              <div className="flex h-full flex-col justify-center gap-4">
+                <CheckCircle2 size={40} className="text-emerald-300" />
+                <h4 ref={heading} tabIndex={-1}>You’re on the list</h4>
+                <p className="text-sm leading-6 text-muted-foreground">
+                  We’ve registered <strong className="text-foreground">{form.email}</strong> for {form.fan_events_only ? "fan events and meetups." : "travel and event updates."}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Link to="/forum" className="week-link gold">Meet the fans <ArrowRight size={16} /></Link>
+                  <Link to="/account" className="week-link">My account</Link>
+                  <button type="button" onClick={() => { selectionChanged(); setForm(emptyForm); goTo(1); }} className="week-link">Register another fan</button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>

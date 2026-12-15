@@ -1,6 +1,8 @@
 import React, { lazy, Suspense, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Newspaper } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
+import BackgroundVideo, { DEFAULT_BACKGROUND_VIDEO_SOURCES } from "@/components/public/BackgroundVideo";
+import "@/components/public/editorial.css";
 import { base44 } from "@/api/base44Client";
 import { appParams } from "@/lib/app-params";
 import { getRecentNews, saveRecentNews } from "@/lib/recent-news";
@@ -35,11 +37,37 @@ const fallbackNews = [
   },
 ];
 
+function NewsSkeleton() {
+  return (
+    <div role="status" className="space-y-4 pb-14">
+      <span className="sr-only">Loading news…</span>
+      <div className="rlt-read-panel h-20 animate-pulse" />
+      <div className="rlt-read-panel h-80 animate-pulse" />
+    </div>
+  );
+}
+
 export default function News() {
-  const { data: articles = [], isLoading } = useQuery({
-    queryKey: ["news"],
+  const [params, setParams] = useSearchParams();
+  const storyId = params.get("story");
+  const dismissLink = () => {
+    const clean = new URLSearchParams(params);
+    clean.delete("story");
+    setParams(clean, { replace: true });
+  };
+
+  const { data: settings = [] } = useQuery({
+    queryKey: ["siteSettings"],
+    queryFn: () => base44.entities.SiteSettings.list("-updated_date", 1),
+    enabled: appParams.hasBase44Config,
+  });
+  const sources = settings[0]?.background_video_urls;
+  // Home requests a shorter list. A distinct key keeps that cache from
+  // silently limiting the archive to just the first 20 stories.
+  const { data: articles, isLoading, isError, refetch } = useQuery({
+    queryKey: ["news", "archive"],
     queryFn: async () => {
-      const fetched = await base44.entities.NewsArticle.list("-published_date", 50);
+      const fetched = await base44.entities.NewsArticle.filter({ is_published: true }, "-published_date", 50);
       saveRecentNews(fetched);
       return fetched;
     },
@@ -47,34 +75,55 @@ export default function News() {
   });
 
   const visibleArticles = useMemo(() => {
-    // Offline/error fallback order: last successful fetch, then static copy.
-    const source = articles.length ? articles : (getRecentNews().length ? getRecentNews() : fallbackNews);
+    const saved = articles ? [] : getRecentNews();
+    const source = articles ?? (saved.length ? saved : fallbackNews);
     return source.filter((article) => article.is_published !== false);
   }, [articles]);
+  const match = storyId && visibleArticles.find((article) => String(article.id) === storyId);
+  // A previously shared link can outlive the first 50 articles. Only fetch a
+  // published match and never reveal a draft even in an administrator session.
+  const { data: older, isLoading: resolving } = useQuery({
+    queryKey: ["news", "story", storyId],
+    queryFn: async () => {
+      const rows = await base44.entities.NewsArticle.filter({ id: storyId, is_published: true }, "-published_date", 1);
+      return rows[0]?.is_published === true ? rows[0] : null;
+    },
+    enabled: Boolean(storyId && storyId.length <= 120 && !match && !isLoading && appParams.hasBase44Config),
+    retry: false,
+    meta: { silent: true },
+  });
+  const linkedArticle = match || older;
 
   return (
     <PullToRefresh queryKeys={[["news"]]}>
-    <main className="min-h-screen bg-background pt-[calc(6rem+env(safe-area-inset-top,0px))] text-foreground">
-      <h1 className="sr-only">Rugby League Takeover — Latest News</h1>
-      {isLoading ? (
-        <section className="px-5 py-24 md:px-8">
-          <div className="mx-auto max-w-7xl">
-            <div className="mb-8 flex items-center gap-3 text-primary">
-              <Newspaper className="h-6 w-6" />
-              <span className="text-[10px] font-bold uppercase tracking-[0.35em]">Latest News</span>
-            </div>
-            <div className="mb-6 h-[380px] animate-pulse border border-border bg-card/40" />
-            <div className="grid gap-6 md:grid-cols-3">
-              {[1, 2, 3].map((item) => <div key={item} className="h-80 animate-pulse border border-border bg-card/40" />)}
-            </div>
-          </div>
-        </section>
-      ) : (
-        <Suspense fallback={<div className="mx-auto h-[450px] max-w-7xl animate-pulse border-y border-border/20 bg-muted/5" />}>
-          <NewsSection articles={visibleArticles} settings={{ news_eyebrow: "Latest News", news_title: "Rugby League Takeover news", news_description: "Official updates, announcements and supporter stories for the Las Vegas takeover." }} />
-        </Suspense>
-      )}
-    </main>
+      <main className="rlt-reading-page relative min-h-screen overflow-clip bg-background px-4 pt-[calc(6.5rem+env(safe-area-inset-top,0px))] text-foreground md:px-8">
+        <BackgroundVideo sources={sources?.length ? sources : DEFAULT_BACKGROUND_VIDEO_SOURCES} />
+        <div className="absolute inset-0 pointer-events-none bg-gradient-to-r from-background/80 to-background/30" />
+        <div className="relative z-10 mx-auto max-w-7xl">
+          <header className="rlt-masthead">
+            <p>Rugby League Takeover</p>
+            <h1>Latest <span>news</span></h1>
+            <p>Official announcements and supporter stories from Las Vegas.</p>
+          </header>
+          {isError && (
+            <p role="status" className="rlt-read-panel mb-4 flex flex-wrap items-center justify-between gap-2 p-4 text-sm">
+              Updates unavailable. These stories may be out of date.
+              <button type="button" className="rlt-read-link" onClick={() => refetch()}>Try again</button>
+            </p>
+          )}
+          {storyId && !isLoading && !resolving && !linkedArticle && (
+            <p role="status" className="rlt-read-panel mb-4 flex items-center justify-between gap-3 p-4 text-sm">
+              That story is unavailable.
+              <button className="rlt-read-link" type="button" onClick={dismissLink}>Dismiss</button>
+            </p>
+          )}
+          {isLoading ? <NewsSkeleton /> : (
+            <Suspense fallback={<NewsSkeleton />}>
+              <NewsSection articles={visibleArticles} archive linkedArticle={linkedArticle} dismissLink={dismissLink} />
+            </Suspense>
+          )}
+        </div>
+      </main>
     </PullToRefresh>
   );
 }

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Pause, Play } from "lucide-react";
 import { hideBrokenImage } from "@/lib/img-fallback";
 import {
@@ -63,6 +64,14 @@ export const DEFAULT_BACKGROUND_VIDEO_SOURCES = [
   "https://ohytlrgfpcpvnqgdpqap.supabase.co/storage/v1/object/public/media/migrated/bf55ac1e7_allegiantstadiumparadisenevadaclaytonhaamallegiantallegiantstadiumparadis.mp4",
 ];
 
+// Public pages have a reserved slot in the fixed header. Standalone screens
+// keep the inline control so their forms and playback policy work independently.
+function VideoControl({ children }) {
+  const [slot, setSlot] = useState(null);
+  useEffect(() => { setSlot(document.getElementById("rlt-film-control")); }, []);
+  return slot ? createPortal(children, slot) : children;
+}
+
 export default function BackgroundVideo({ src, sources, poster = DEFAULT_POSTER }) {
   const videoRef = useRef(null);
   const isAdvancingRef = useRef(false);
@@ -112,6 +121,7 @@ export default function BackgroundVideo({ src, sources, poster = DEFAULT_POSTER 
     } catch {
       /* private browsing — the choice just won't persist */
     }
+    window.dispatchEvent(new CustomEvent("rlt-background-paused", { detail: next === "1" }));
     setPref(next);
   };
 
@@ -313,17 +323,18 @@ export default function BackgroundVideo({ src, sources, poster = DEFAULT_POSTER 
         precisely the situations where the video was not moving. It doubles as
         the manual start for iOS Low Power Mode, where autoplay is blocked
         outright but a tap (a user gesture) is still allowed to play.
-        Sits bottom-left, clear of the cart/scroll FABs on the right, above the
-        mobile tab bar. */}
-    <button
-      type="button"
-      onClick={togglePaused}
-      aria-label={shouldPlayVideo ? "Pause background video" : "Play background video"}
-      aria-pressed={!shouldPlayVideo}
-      className="fixed bottom-[calc(5.5rem+var(--safe-bottom))] left-4 z-30 flex h-11 w-11 items-center justify-center border border-border/60 bg-background/60 text-slate-300 backdrop-blur-sm transition-colors hover:border-primary/50 hover:text-white focus-visible:ring-2 focus-visible:ring-primary lg:bottom-[calc(1.5rem+var(--safe-bottom))]"
-    >
-      {shouldPlayVideo ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-    </button>
+    */}
+    <VideoControl>
+      <button
+        type="button"
+        onClick={togglePaused}
+        aria-label={shouldPlayVideo ? "Pause background video" : "Play background video"}
+        aria-pressed={!shouldPlayVideo}
+        className="fixed bottom-[calc(5.5rem+var(--safe-bottom))] left-4 z-30 flex h-11 w-11 items-center justify-center border border-border/60 bg-background/60 text-slate-300 backdrop-blur-sm transition-colors hover:border-primary/50 hover:text-white focus-visible:ring-2 focus-visible:ring-primary lg:bottom-[calc(1.5rem+var(--safe-bottom))]"
+      >
+        {shouldPlayVideo ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+      </button>
+    </VideoControl>
     </>
   );
 }

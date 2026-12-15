@@ -4,6 +4,7 @@
  * queries so every panel reloads fresh data.
  */
 import React, { useRef, useState } from "react";
+import { mediumImpact } from "@/lib/native/haptics";
 import { RefreshCw } from "lucide-react";
 import { queryClientInstance } from "@/lib/query-client";
 
@@ -13,35 +14,36 @@ export default function AdminPullToRefresh({ children }) {
   const [refreshing, setRefreshing] = useState(false);
 
   const onTouchStart = (e) => {
-    if (window.scrollY > 4 || refreshing) return;
+    if (window.scrollY > 4 || refreshing || e.touches.length !== 1 || !window.matchMedia("(max-width: 1023px)").matches) return;
     startY.current = e.touches[0].clientY;
   };
 
   const onTouchMove = (e) => {
     if (startY.current == null || refreshing) return;
     const delta = e.touches[0].clientY - startY.current;
-    if (delta > 0 && window.scrollY <= 4) {
-      setPull(Math.min(delta * 0.4, 80));
-    }
+    setPull(window.scrollY > 4 ? 0 : Math.min(Math.max(delta * 0.4, 0), 80));
   };
 
   const onTouchEnd = async () => {
-    const shouldRefresh = pull > 56;
+    const shouldRefresh = startY.current != null && pull > 56 && window.scrollY <= 4;
     startY.current = null;
     if (!shouldRefresh) {
       setPull(0);
       return;
     }
+    mediumImpact();
     setRefreshing(true);
     setPull(48);
-    await queryClientInstance.invalidateQueries();
-    await new Promise((r) => setTimeout(r, 450));
-    setRefreshing(false);
-    setPull(0);
+    try {
+      await queryClientInstance.invalidateQueries();
+    } finally {
+      setRefreshing(false);
+      setPull(0);
+    }
   };
 
   return (
-    <div onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
+    <div onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={() => { startY.current = null; setPull(0); }}>
       <div
         aria-hidden="true"
         className="flex items-end justify-center overflow-hidden lg:hidden"

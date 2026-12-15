@@ -43,12 +43,12 @@ export default function LiveActivityTicker({ threads }) {
     >
       <div className="flex items-center w-full min-w-0">
         <div className="shrink-0 flex items-center gap-1.5 px-3 py-2 border-r border-border/30 bg-primary/5">
-          <Activity className="h-3 w-3 text-primary cmd-pulse" />
-          <span className="text-[8px] font-bold uppercase tracking-[0.2em] text-primary">Live</span>
+          <Activity className="h-3 w-3 text-primary " />
+          <span className="text-[8px] font-bold uppercase tracking-[0.2em] text-primary">Recent</span>
         </div>
         <div className="min-w-0 flex-1 overflow-hidden py-2">
           <motion.div
-            className="whitespace-nowrap text-[10px] text-slate-300 font-mono font-bold"
+            className="w-max whitespace-nowrap text-xs text-slate-300"
             animate={{ x: ["0%", "-50%"] }}
             transition={{ duration: activities.length * 4, repeat: Infinity, ease: "linear" }}
           >
@@ -57,8 +57,9 @@ export default function LiveActivityTicker({ threads }) {
         </div>
         <button
           type="button"
+          aria-label="Hide recent activity"
           onClick={() => setDismissed(true)}
-          className="shrink-0 p-2 text-slate-400 hover:text-foreground transition-colors"
+          className="shrink-0 p-3 text-slate-400 hover:text-foreground transition-colors"
         >
           <X className="h-3 w-3" />
         </button>

@@ -1,6 +1,8 @@
 import React, { useMemo } from "react";
+import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
+import { TicketFoil } from "./SupporterBackdrop";
 import { Trophy, Coins, Flame, MessageSquare, Reply, ThumbsUp, Heart, Sparkles, TrendingUp, Award } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { appParams } from "@/lib/app-params";
@@ -37,7 +39,7 @@ const shortDate = (d) => {
 
 function StatTile({ icon: Icon, label, value, tone = "text-primary" }) {
   return (
-    <div className="flex items-center gap-3 border border-border/40 bg-card/30 cmd-glass px-4 py-3">
+    <div className="flex items-center gap-2 border border-border/40 px-2 py-3 sm:gap-3 sm:px-4">
       <div className="shrink-0 border border-border/30 bg-muted/20 p-1.5">
         <Icon className={`h-3.5 w-3.5 ${tone}`} />
       </div>
@@ -51,6 +53,7 @@ function StatTile({ icon: Icon, label, value, tone = "text-primary" }) {
 
 export default function FanHubTab() {
   const { user } = useAuth();
+  const reduced = useReducedMotion();
 
   const { data: rewards = [] } = useQuery({
     queryKey: ["fanRewardEvents", user?.id],
@@ -64,7 +67,7 @@ export default function FanHubTab() {
   const chips = num(user?.casino_chips);
   const streak = num(user?.casino_streak);
 
-  const { rankName, nextAt, prevAt, toNext, progress } = useMemo(() => {
+  const { rankName, nextAt, nextRank, toNext, progress } = useMemo(() => {
     const idx = RANKS.findIndex((r) => xp >= r.min);
     const current = RANKS[idx] || RANKS[RANKS.length - 1];
     const next = idx > 0 ? RANKS[idx - 1] : null; // higher rank is earlier in the array
@@ -73,7 +76,7 @@ export default function FanHubTab() {
     return {
       rankName: user?.casino_rank || current.name,
       nextAt: ceil,
-      prevAt: prev,
+      nextRank: next?.name,
       toNext: ceil ? Math.max(0, ceil - xp) : 0,
       progress: ceil ? Math.min(100, Math.round(((xp - prev) / (ceil - prev)) * 100)) : 100,
     };
@@ -130,15 +133,16 @@ export default function FanHubTab() {
   return (
     <div className="space-y-6">
       {/* Level / rank header */}
-      <div className="border border-border/40 bg-card/30 cmd-glass p-5">
+      <div className="supporter-rank">
+        <TicketFoil />
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="shrink-0 border border-primary/30 bg-primary/10 p-2">
-              <Trophy className="h-5 w-5 text-primary" />
+            <div className="supporter-ticket-icon shrink-0">
+              <Trophy className="h-5 w-5" />
             </div>
             <div className="min-w-0">
               <p className="text-[8px] font-bold uppercase tracking-[0.25em] text-muted-foreground/50">Fan Rank</p>
-              <p className="truncate font-display text-xl font-bold uppercase tracking-wide text-foreground">{rankName}</p>
+              <p className="font-display text-xl font-bold uppercase leading-tight text-foreground">{rankName}</p>
             </div>
           </div>
           <div className="text-right shrink-0">
@@ -149,30 +153,30 @@ export default function FanHubTab() {
 
         {/* Progress to next rank */}
         <div className="mt-4">
-          <div className="h-2 w-full overflow-hidden rounded-full bg-border/60">
+          <div role="progressbar" aria-label="Rank progress" aria-valuenow={progress} className="h-2 w-full overflow-hidden rounded-full bg-border/60">
             <motion.div
-              initial={{ width: 0 }}
+              initial={reduced ? false : { width: 0 }}
               animate={{ width: `${progress}%` }}
-              transition={{ duration: 0.8, ease: "easeOut" }}
+              transition={{ duration: reduced ? 0 : 0.65, ease: "easeOut" }}
               className="h-full rounded-full bg-gradient-to-r from-primary to-accent"
             />
           </div>
           <p className="mt-1.5 text-[9px] font-medium text-muted-foreground/60">
             {nextAt
-              ? `${fmt(toNext)} XP to next rank`
+              ? `${fmt(toNext)} XP to ${nextRank}`
               : "Top rank reached — you're Vegas Royalty 👑"}
           </p>
         </div>
       </div>
 
       {/* Balance + activity tiles (server-durable, synced across devices) */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      <div className="supporter-metrics grid grid-cols-2 gap-2 sm:grid-cols-3">
         <StatTile icon={Coins} label="Chips" value={fmt(chips)} tone="text-amber-400" />
         <StatTile icon={Flame} label="Day Streak" value={fmt(streak)} tone="text-orange-400" />
         <StatTile icon={MessageSquare} label="Threads" value={fmt(user?.casino_total_posts)} tone="text-primary" />
         <StatTile icon={Reply} label="Replies" value={fmt(user?.casino_total_replies)} tone="text-accent" />
-        <StatTile icon={ThumbsUp} label="Reactions Given" value={fmt(user?.casino_total_reactions_given)} tone="text-sky-400" />
-        <StatTile icon={Heart} label="Reactions Got" value={fmt(user?.casino_total_reactions_received)} tone="text-red-400" />
+        <StatTile icon={ThumbsUp} label="Reactions sent" value={fmt(user?.casino_total_reactions_given)} tone="text-sky-400" />
+        <StatTile icon={Heart} label="Reactions received" value={fmt(user?.casino_total_reactions_received)} tone="text-red-400" />
       </div>
 
       {/* Recent rewards */}
@@ -185,8 +189,9 @@ export default function FanHubTab() {
           <div className="px-4 py-8 text-center">
             <Sparkles className="mx-auto mb-2 h-6 w-6 text-muted-foreground/15" />
             <p className="text-sm text-muted-foreground/40">
-              {hasProgress ? "No recent reward activity." : "Start earning — post in the forum, react, lock a tip, or spin the daily slot."}
+              {hasProgress ? "No recent reward activity." : "Post in the forum, react or lock in a tip to start earning."}
             </p>
+            <Link to="/forum" className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-accent">Visit forum</Link>
           </div>
         ) : (
           <ul className="divide-y divide-border/20">
