@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "react-router-dom";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { lightImpact, mediumImpact, successImpact, warningImpact } from "@/lib/native/haptics";
-import { Coins, Gem, Lock, Sparkles, Trophy, Volume2, VolumeX } from "lucide-react";
+import { Coins, Gem, Lock, Sparkles, Trophy, Volume2, VolumeX, ChevronRight, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/AuthContext";
 import { base44 } from "@/api/base44Client";
@@ -43,14 +43,14 @@ import LuckyMeter from "./slot/LuckyMeter";
 import WinHistoryLog from "./slot/WinHistoryLog";
 import StatsPanel from "./slot/StatsPanel";
 import LoadingSkeleton from "./slot/LoadingSkeleton";
-import { AmbientParticles, NeonGlow, WinCelebration } from "./slot/effects";
+import { WinCelebration } from "./slot/effects";
 import ReelWindow from "./slot/ReelWindow";
 import Lever from "./slot/Lever";
 import { ProgressRing, CooldownRing } from "./slot/rings";
 import TypewriterMessage from "./slot/TypewriterMessage";
 import BadgeCard from "./slot/BadgeCard";
-import EmptyStateGuide from "./slot/EmptyStateGuide";
 import TierGroupHeader from "./slot/TierGroupHeader";
+import "./fan-tools.css";
 
 /* ═══════════════════════════════════════════════════
    MAIN COMPONENT
@@ -62,11 +62,33 @@ const msToNextUtcMidnight = () => {
   return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1) - now.getTime();
 };
 
+// These marks only appear before the first spin. The landed reels always
+// show the symbol supplied by the spin result.
+function CabinetMark({ letter }) {
+  const paths = {
+    R: "M25 63V27H43Q54 27 54 38Q54 45 47 48L55 63H45L38 50H34V63ZM34 42H42Q45 42 45 38Q45 35 42 35H34Z",
+    L: "M28 27H38V54H54V63H28Z",
+    T: "M24 27H56V36H45V63H35V36H24Z",
+  };
+  return (
+    <svg className="stand-emblem" aria-hidden="true" viewBox="0 0 80 96">
+      <path d="M40 4L75 16V52Q75 77 40 92Q5 77 5 52V16Z" fill="#643625" stroke="#ffdf9e" strokeWidth="2"/>
+      <path d="M40 8L71 19V51Q71 73 40 87Q9 73 9 51V19Z" fill="#102540" stroke="#f09b45"/>
+      <path d="M11 23L40 13L69 23V31L40 21L11 31Z" fill="#f2573e"/>
+      <path d="M14 60L40 74L66 60L60 69L40 81L20 69Z" fill="#ffcb70"/>
+      <g transform="translate(6 0) skewX(-8)" fillRule="evenodd">
+        <path d={paths[letter]} transform="translate(0 2)" fill="#ad492e"/>
+        <path d={paths[letter]} fill="#fff8dd"/>
+      </g>
+    </svg>
+  );
+}
+
 export default function SlotMachineBadgeUnlock() {
   const { user, isAuthenticated, refreshUser } = useAuth();
   const reducedMotion = useReducedMotion();
   const [loading, setLoading] = useState(true);
-  const [reels, setReels] = useState(["🎰", "🎰", "🎰"]);
+  const [reels, setReels] = useState(() => ["R", "L", "T"].map(letter => <CabinetMark key={letter} letter={letter} />));
   const [tracks, setTracks] = useState(() => reels.map((emoji) => [emoji]));
   const [spinning, setSpinning] = useState(false);
   const [reelsStopped, setReelsStopped] = useState([false, false, false]);
@@ -76,7 +98,7 @@ export default function SlotMachineBadgeUnlock() {
     const stored = safeGetItem(MUTE_KEY, "true");
     return stored === "false";
   });
-  const [message, setMessage] = useState("One spin a day — line up three to win a badge!");
+  const [message, setMessage] = useState("One free spin a day. Match three on the centre line for a badge.");
   const [messageType, setMessageType] = useState("idle");
   const [isWin, setIsWin] = useState(false);
   const [isNewBadgeWin, setIsNewBadgeWin] = useState(false);
@@ -94,6 +116,8 @@ export default function SlotMachineBadgeUnlock() {
   // The 12-card prize wall is ~670px of locked "???" tiles on a phone; it
   // ships collapsed behind a tier summary until the player asks for it.
   const [wallExpanded, setWallExpanded] = useState(false);
+  const [activeTier, setActiveTier] = useState("");
+  const collectionRef = useRef(null);
 
   // Server-backed spin state (signed-in users): the daily limit, streak and
   // chip payouts are decided by the slotSpin edge function, not the browser.
@@ -213,6 +237,7 @@ export default function SlotMachineBadgeUnlock() {
 
   /* ─── Persist mute preference ─── */
   const toggleSound = useCallback(() => {
+    lightImpact();
     setSoundEnabled((prev) => {
       const next = !prev;
       safeSetItem(MUTE_KEY, String(!next)); // store as "muted" = true/false
@@ -612,129 +637,55 @@ export default function SlotMachineBadgeUnlock() {
       id="slot-machine"
       animate={screenShake && !reducedMotion ? { x: [0, -6, 6, -4, 4, -2, 2, 0], y: [0, -3, 3, -2, 2, 0] } : { x: 0, y: 0 }}
       transition={{ duration: 0.6 }}
-      className="relative scroll-mt-[calc(4.5rem+var(--safe-top))] overflow-hidden border border-purple-500/20 bg-[linear-gradient(145deg,rgba(88,28,135,0.3),rgba(3,0,15,0.98)_40%,rgba(30,0,50,0.95))] shadow-[0_0_50px_rgba(88,28,135,0.12)]"
+      className="stand-tools stand-arcade"
     >
-      {/* Ambient glow effects */}
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,rgba(168,85,247,0.15),transparent_40%),radial-gradient(circle_at_5%_25%,rgba(236,72,153,0.10),transparent_30%),radial-gradient(circle_at_95%_20%,rgba(251,191,36,0.10),transparent_30%),radial-gradient(circle_at_50%_100%,rgba(88,28,135,0.12),transparent_40%)]" />
-      <AmbientParticles reduced={reducedMotion} />
-      <NeonGlow spinning={spinning} isWin={isWin} />
-
-      {/* Top neon bar */}
-      <div className="relative h-[3px] w-full bg-gradient-to-r from-pink-500 via-purple-400 to-amber-400 shadow-[0_0_12px_rgba(168,85,247,0.5)]" />
-
-      <div className="relative p-3 sm:p-5">
-        {/* ─── Header ─── */}
-        <div className="mb-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <motion.div
-              animate={spinning
-                ? { rotate: [0, 10, -10, 0] }
-                : canSpin
-                ? { rotate: [0, -3, 3, -3, 0], scale: [1, 1.02, 1] }
-                : {}
-              }
-              transition={spinning
-                ? { duration: 0.5, repeat: Infinity }
-                : canSpin
-                ? { duration: 3, repeat: Infinity, ease: "easeInOut" }
-                : {}
-              }
-              className={`grid h-10 w-10 place-items-center border bg-black/60 text-xl ${
-                canSpin
-                  ? "border-amber-300/40 shadow-[0_0_25px_rgba(251,191,36,0.25)]"
-                  : "border-purple-400/30 shadow-[0_0_20px_rgba(168,85,247,0.2)]"
-              }`}
-            >
-              🎰
-            </motion.div>
-            <div>
-              <h3 className="font-display text-base font-black uppercase tracking-[0.1em] text-amber-100">
-                Vegas Slot Machine
-              </h3>
-              <div className="flex items-center gap-3 text-[10px] font-mono uppercase tracking-wider text-purple-300/70 flex-wrap">
-                <span>{earnedCount}/{totalBadges} rewards</span>
-                <span className="text-amber-300/60">·</span>
-                <span className="text-amber-200/60">SPINS: {totalSpins}</span>
-                {streak > 0 && (
-                  <>
-                    <span className="text-amber-300/60">·</span>
-                    <motion.span
-                      className={`font-bold ${streakAtRisk ? "text-red-400" : "text-orange-300/80"}`}
-                      animate={streakAtRisk ? { opacity: [1, 0.5, 1] } : {}}
-                      transition={streakAtRisk ? { duration: 1.5, repeat: Infinity } : {}}
-                    >
-                      🔥 {streak} {streak >= 3 ? "day streak!" : streak > 1 ? "days" : "day"}
-                      {streakAtRisk && " ⚠️"}
-                    </motion.span>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5">
-            {topOwnedBadge && (
-              <span className="hidden items-center gap-1 border border-amber-300/20 bg-black/50 px-2 py-1 text-[10px] font-mono uppercase text-amber-200/80 sm:inline-flex">
-                <Trophy className="h-3 w-3" /> {topOwnedBadge.emoji} {topOwnedBadge.tier}
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={toggleSound}
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center border border-purple-400/20 bg-black/55 text-muted-foreground transition-colors hover:text-purple-300 focus-visible:ring-2 focus-visible:ring-purple-400"
-              title={soundEnabled ? "Mute" : "Unmute"}
-              aria-label={soundEnabled ? "Mute sound effects" : "Unmute sound effects"}
-            >
-              {soundEnabled ? (
-                <Volume2 className="h-3.5 w-3.5 text-purple-300" />
-              ) : (
-                <VolumeX className="h-3.5 w-3.5" />
-              )}
-            </button>
-          </div>
+      <header className="stand-masthead">
+        <div>
+          <p className="stand-overline"><Gem size={15} /> Fan badges</p>
+          <h2>Vegas reels</h2>
+          <button
+            type="button"
+            className="stand-balance"
+            onClick={() => {
+              lightImpact();
+              collectionRef.current?.focus({ preventScroll: true });
+              collectionRef.current?.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" });
+            }}
+          >
+            {earnedCount}/{totalBadges} badges · {totalSpins} {totalSpins === 1 ? "spin" : "spins"} <ChevronRight size={14} />
+          </button>
         </div>
+        <div className="stand-arcade-options">
+          {topOwnedBadge && <span className="stand-best"><Trophy size={15}/> {topOwnedBadge.emoji} {topOwnedBadge.tier}</span>}
+          <button
+            type="button"
+            onClick={toggleSound}
+            className="stand-sound"
+            title={soundEnabled ? "Mute" : "Unmute"}
+            aria-label={soundEnabled ? "Mute sound effects" : "Unmute sound effects"}
+          >
+            {soundEnabled ? <Volume2 size={20} /> : <VolumeX size={20} />}
+          </button>
+        </div>
+      </header>
 
+      <div className="stand-arcade-body">
         {/* ─── Guest practice-mode ribbon ───
             Guests can spin for fun, but nothing banks: no chips, no XP, and
             the badge only lives in this browser. Say so up front instead of
             letting them find out after a "win". */}
         {!isAuthenticated && (
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border border-amber-300/25 bg-amber-950/20 px-3 py-2">
-            <p className="text-[10px] leading-4 text-amber-200/80">
-              <strong className="font-bold uppercase tracking-wider">Practice mode</strong> — sign in to bank chips, earn XP and keep your badges on your account.
-            </p>
-            <Link
-              to="/login"
-              className="min-h-[36px] shrink-0 inline-flex items-center border border-amber-300/40 bg-amber-400/10 px-2.5 text-[10px] font-bold uppercase tracking-wider text-amber-200 transition-colors hover:bg-amber-400/20"
-            >
-              Sign in
-            </Link>
+          <div className="stand-practice">
+            <p><strong>Practice mode</strong> Sign in to keep badges and earn XP and chips.</p>
+            <Link to="/login">Sign in <ChevronRight size={14}/></Link>
           </div>
         )}
 
-        {/* ─── Streak At Risk Warning ─── */}
-        <AnimatePresence>
-          {streakAtRisk && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: "auto" }}
-              exit={{ opacity: 0, height: 0 }}
-              className="mb-3 overflow-hidden"
-            >
-              <div className="flex items-center gap-2 border border-red-400/20 bg-red-950/20 px-3 py-2 text-[10px] text-red-300">
-                <motion.span
-                  animate={{ scale: [1, 1.2, 1] }}
-                  transition={{ duration: 0.8, repeat: Infinity }}
-                >🔥</motion.span>
-                <span>
-                  Your <strong>{streak}-day streak</strong> is at risk! Spin today to keep it alive.
-                </span>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* ─── First-Time Empty State ─── */}
-        {totalSpins === 0 && earnedCount === 0 && <EmptyStateGuide />}
+        {streak > 0 && (
+          <p className="stand-streak">
+            <Trophy size={15} /> {streak}-day streak {streakAtRisk ? "· Daily spin available" : ""}
+          </p>
+        )}
 
         {/* ─── Collection Complete Celebration ─── */}
         <AnimatePresence>
@@ -747,7 +698,7 @@ export default function SlotMachineBadgeUnlock() {
             >
               <div className="border-2 border-amber-400/40 bg-gradient-to-r from-amber-900/30 via-amber-800/20 to-amber-900/30 p-4 text-center">
                 <motion.div
-                  animate={{ rotate: [0, 5, -5, 0] }}
+                  animate={reducedMotion ? {} : { rotate: [0, 5, -5, 0] }}
                   transition={{ duration: 2, repeat: Infinity }}
                   className="text-4xl mb-2"
                 >
@@ -761,46 +712,23 @@ export default function SlotMachineBadgeUnlock() {
         </AnimatePresence>
 
         {/* ─── Machine Body ─── */}
-        <div className="relative overflow-hidden border border-purple-500/20 bg-black p-2.5 shadow-[inset_0_0_50px_rgba(0,0,0,0.98),0_0_30px_rgba(88,28,135,0.12)] sm:p-3">
-          {/* Top light strip */}
-          <div className="mb-2.5 flex gap-0.5">
-            {Array.from({ length: 24 }).map((_, i) => (
-              <motion.span
-                key={i}
-                className="h-1.5 flex-1"
-                animate={{
-                  // Under prefers-reduced-motion the marquee holds a steady
-                  // lit state instead of strobing three colours at 0.6s.
-                  backgroundColor: (spinning || isWin) && !reducedMotion
-                    ? i % 3 === 0
-                      ? ["rgba(236,72,153,0.9)", "rgba(251,191,36,0.9)", "rgba(168,85,247,0.9)"]
-                      : i % 3 === 1
-                      ? ["rgba(251,191,36,0.9)", "rgba(168,85,247,0.9)", "rgba(236,72,153,0.9)"]
-                      : ["rgba(168,85,247,0.9)", "rgba(236,72,153,0.9)", "rgba(251,191,36,0.9)"]
-                    : spinning || isWin
-                    ? "rgba(251,191,36,0.8)"
-                    : i % 2
-                    ? "rgba(168,85,247,0.25)"
-                    : "rgba(251,191,36,0.20)",
-                }}
-                transition={(spinning || isWin) && !reducedMotion ? { duration: 0.6, repeat: Infinity } : { duration: 0.5 }}
-                style={{ boxShadow: spinning || isWin ? "0 0 6px currentColor" : "none" }}
-              />
-            ))}
+        <div className="stand-cabinet" data-active={spinning || isWin}>
+          <div aria-hidden="true" className="stand-lamps">
+            {Array.from({ length: 24 }, (_, i) => <span key={i} />)}
           </div>
 
           {/* Reels + Lever */}
           <div className="relative grid grid-cols-1 gap-2.5 xl:grid-cols-[1fr_auto] xl:gap-3">
-            <div className="grid min-w-0 grid-cols-3 gap-2 sm:gap-3">
+            <div className="stand-reels grid min-w-0 grid-cols-3 gap-2 sm:gap-3">
               {tracks.map((track, index) => (
                 <ReelWindow
                   key={index}
-                  track={track}
+                  track={reducedMotion ? [reels[index]] : track}
                   index={index}
-                  spinning={spinning}
-                  stopped={reelsStopped[index]}
-                  highlight={nearMissResult?.matchIndices?.includes(index) || false}
-                  nearMissPulse={nearMissResult?.oddIndex === index || false}
+                  spinning={spinning && !reducedMotion}
+                  stopped={reelsStopped[index] && !reducedMotion}
+                  highlight={!reducedMotion && !!nearMissResult?.matchIndices?.includes(index)}
+                  nearMissPulse={!reducedMotion && nearMissResult?.oddIndex === index}
                 />
               ))}
             </div>
@@ -816,7 +744,7 @@ export default function SlotMachineBadgeUnlock() {
         <TypewriterMessage text={message} type={messageType} />
 
         {/* ─── Spin Button with Progress Ring ─── */}
-        <div className="mt-4 flex items-center justify-center gap-4">
+        <div className="stand-spin-controls">
           {/* Cooldown ring - show when on cooldown */}
           {cooldownLeft > 0 && !spinning && (
             <CooldownRing cooldownLeft={cooldownLeft} />
@@ -829,13 +757,7 @@ export default function SlotMachineBadgeUnlock() {
               disabled={!canSpin}
               onClick={() => handleSpin("daily")}
               aria-label={spinning ? "Reels are spinning" : cooldownLeft > 0 ? `Next spin in ${fmtCountdown(cooldownLeft)}` : "Spin the reels"}
-              className={`h-12 min-h-[44px] w-full select-none rounded-none font-mono text-[11px] font-black uppercase tracking-[0.24em] transition-all ${
-                canSpin
-                  ? "border border-amber-200/40 bg-gradient-to-r from-red-600 via-orange-500 to-amber-400 text-black shadow-[0_0_25px_rgba(251,191,36,0.35)] hover:shadow-[0_0_40px_rgba(251,191,36,0.6)] active:scale-[0.98]"
-                  : spinning
-                  ? "border border-purple-400/30 bg-gradient-to-r from-purple-900 via-purple-800 to-purple-900 text-purple-200 animate-pulse"
-                  : "border border-purple-500/20 bg-neutral-900 text-slate-500"
-              }`}
+              className="stand-spin-button"
             >
               {spinning ? (
                 <span className="flex items-center justify-center gap-2">
@@ -877,7 +799,7 @@ export default function SlotMachineBadgeUnlock() {
                 disabled={!extraInfo.affordable || spinLockRef.current}
                 onClick={() => handleSpin("extra")}
                 title={extraInfo.affordable ? `Buy an extra spin for ${extraInfo.cost} chips` : `You need ${extraInfo.cost} chips for an extra spin`}
-                className={`mt-2 h-11 min-h-[44px] w-full select-none rounded-none font-mono text-[10px] font-black uppercase tracking-[0.2em] transition-all ${
+                className={`stand-extra mt-2 min-h-[44px] w-full select-none font-semibold ${
                   extraInfo.affordable
                     ? "border border-amber-300/40 bg-gradient-to-r from-amber-500/20 via-amber-400/25 to-amber-500/20 text-amber-200 hover:shadow-[0_0_25px_rgba(251,191,36,0.35)] active:scale-[0.98]"
                     : "border border-purple-500/20 bg-neutral-900 text-slate-500"
@@ -896,9 +818,9 @@ export default function SlotMachineBadgeUnlock() {
             <div className="mt-2 flex items-center justify-center gap-2">
               <div className="relative inline-flex items-center justify-center">
                 <ProgressRing progress={collectionProgress} size={28} strokeWidth={2} />
-                <span className="text-[9px] font-mono text-purple-300/60">{earnedCount}</span>
+                <span className="text-xs text-slate-200">{earnedCount}</span>
               </div>
-              <span className="text-[10px] font-mono uppercase tracking-wider text-purple-300/40">
+              <span className="text-xs font-semibold text-slate-300">
                 Collection {Math.round(collectionProgress * 100)}%
               </span>
             </div>
@@ -909,20 +831,11 @@ export default function SlotMachineBadgeUnlock() {
         <LuckyMeter spinsSinceWin={spinsSinceWin} />
 
         {/* ─── Badge Grid with Tier Grouping ─── */}
-        <div className="mt-5 border-t border-purple-500/15 pt-4">
-          <div className="mb-2.5 flex items-center justify-between gap-2">
-            <p className="text-[9px] font-mono uppercase tracking-wider text-purple-200/50">
-              Prize Ladder · {earnedCount}/{totalBadges}
-              {nextTargetBadge && (
-                <span className="ml-2 text-amber-300/70">
-                  Next target: {nextTargetBadge.emoji} {nextTargetBadge.label}
-                </span>
-              )}
-            </p>
-            <span className="inline-flex items-center gap-1 border border-purple-400/15 bg-black/40 px-2 py-0.5 text-[9px] font-mono uppercase text-purple-200/60">
-              <Gem className="h-2.5 w-2.5" /> {totalBadges} rewards
-            </span>
-          </div>
+        <div className="stand-collection" tabIndex={-1} ref={collectionRef} role="region" aria-labelledby="stand-collection-title">
+          <h3 id="stand-collection-title">Badge collection <span>{earnedCount} / {totalBadges}</span></h3>
+          {nextTargetBadge && (
+            <p className="stand-badge-next">Next target <strong>{nextTargetBadge.emoji} {nextTargetBadge.label}</strong></p>
+          )}
 
           {/* Collapsed by default: the full wall is ~670px of locked "???"
               tiles on a phone. The summary keeps the collect-them-all shape
@@ -933,27 +846,35 @@ export default function SlotMachineBadgeUnlock() {
               {/* Grid, not flex-wrap: the forum shell's `* { min-width: 0 }`
                   clipping guard nukes min-w-[30%] and crammed all six chips
                   onto one row. Grid columns are immune to that reset. */}
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="stand-tiers">
                 {TIER_ORDER.map((tierName) => {
                   const group = badgesByTier[tierName];
                   if (!group) return null;
                   const style = TIER_STYLES[tierName] || TIER_STYLES.Common;
                   const pct = group.totalCount > 0 ? group.ownedCount / group.totalCount : 0;
                   return (
-                    <div key={tierName} className={`border ${style.border} ${style.bg} px-2 py-1.5`}>
-                      <div className="flex items-center justify-between gap-1">
-                        <span className={`min-w-0 truncate text-[8px] font-mono font-bold uppercase ${style.text}`}>{tierName}</span>
-                        <span className="shrink-0 text-[8px] font-mono text-slate-400">{group.ownedCount}/{group.totalCount}</span>
-                      </div>
-                      <div className="mt-1 h-1 w-full overflow-hidden bg-black/50">
-                        <div className="h-full" style={{ width: `${pct * 100}%`, backgroundColor: style.glow }} />
-                      </div>
-                    </div>
+                    <button key={tierName} type="button"
+                      className={`${style.border} ${style.bg}`}
+                      aria-expanded={activeTier === tierName}
+                      aria-controls={activeTier === tierName ? "stand-selected-tier" : undefined}
+                      aria-label={`${tierName}, ${group.ownedCount} of ${group.totalCount} collected`}
+                      onClick={() => { lightImpact(); setActiveTier(current => current === tierName ? "" : tierName); }}>
+                      <span className={style.text}>{tierName}</span>
+                      <span className="stand-tier-count">{group.ownedCount}/{group.totalCount} <ChevronDown size={13} /></span>
+                      <span className="stand-tier-meter"><span className={style.text} style={{ width: `${pct * 100}%` }}/></span>
+                    </button>
                   );
                 })}
               </div>
-              {earnedCount > 0 && (
-                <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+              {activeTier ? (
+                <div id="stand-selected-tier" className="stand-prizes">
+                  {badgesByTier[activeTier].badges.map(badge => (
+                    <BadgeCard key={badge.id} badge={badge} owned={ownedIds.includes(badge.id)}
+                      isNewWin={lastWonBadgeId === badge.id} isRecentlyWon={recentlyWonIds.has(badge.id)} />
+                  ))}
+                </div>
+              ) : earnedCount > 0 && (
+                <div className="stand-prizes">
                   {SLOT_BADGES.filter((b) => ownedIds.includes(b.id)).map((badge) => (
                     <BadgeCard
                       key={badge.id}
@@ -967,7 +888,7 @@ export default function SlotMachineBadgeUnlock() {
               )}
             </>
           ) : (
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+            <div className="stand-prizes">
               {TIER_ORDER.map((tierName) => {
                 const group = badgesByTier[tierName];
                 if (!group) return null;
@@ -995,8 +916,17 @@ export default function SlotMachineBadgeUnlock() {
 
           <button
             type="button"
-            onClick={() => setWallExpanded((p) => !p)}
-            className="mt-2.5 flex min-h-[44px] w-full items-center justify-center gap-1.5 border border-purple-400/20 bg-black/40 text-[10px] font-mono font-bold uppercase tracking-[0.2em] text-purple-200/70 transition-colors hover:text-purple-100"
+            aria-expanded={wallExpanded}
+            onClick={() => {
+              lightImpact();
+              setActiveTier("");
+              if (wallExpanded) {
+                collectionRef.current?.focus({ preventScroll: true });
+                collectionRef.current?.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" });
+              }
+              setWallExpanded((p) => !p);
+            }}
+            className="stand-show-all"
           >
             {wallExpanded ? "Hide the full ladder" : `Show all ${totalBadges} rewards`}
           </button>

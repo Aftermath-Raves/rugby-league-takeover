@@ -252,7 +252,7 @@
 }
 
 /* The sponsor strip already clears the fixed navigation when present. */
-.rlt-banner:not(:empty) + #main-content :is(.forum-mobile-hero > div, .swap-board) { padding-top: 1.5rem; }
+.rlt-banner:not(:empty) + #main-content .swap-board { padding-top: 1.5rem; }
 .forum-mobile-shell .forum-mobile-content { max-width: 72rem; }
 .swap-photo {
   background: radial-gradient(ellipse at 50% 100%, hsl(var(--accent) / .11), transparent 70%),

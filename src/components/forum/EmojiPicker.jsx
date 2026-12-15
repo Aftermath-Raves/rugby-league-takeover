@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { Smile } from "lucide-react";
 
 // Comprehensive, categorised emoji set for the forum composer. Curated (not the
@@ -16,17 +16,35 @@ const EMOJI_GROUPS = [
 export default function EmojiPicker({ onPick, className = "" }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef(null);
+  const trigger = useRef(null);
+  const pickerId = useId();
 
   useEffect(() => {
     if (!open) return undefined;
-    const onDocClick = (e) => { if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false); };
-    document.addEventListener("mousedown", onDocClick);
-    return () => document.removeEventListener("mousedown", onDocClick);
+    const dismissOutside = event => {
+      if (!wrapRef.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", dismissOutside);
+    document.addEventListener("focusin", dismissOutside);
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside);
+      document.removeEventListener("focusin", dismissOutside);
+    };
   }, [open]);
 
   return (
-    <div ref={wrapRef} className={`relative ${className}`}>
+    <div ref={wrapRef} className={`relative ${className}`}
+      onKeyDown={event => {
+        if (!open || event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+        trigger.current?.focus({ preventScroll: true });
+      }}>
       <button
+        ref={trigger}
+        aria-expanded={open}
+        aria-controls={open ? pickerId : undefined}
         type="button"
         onClick={() => setOpen((o) => !o)}
         title="Add emoji"
@@ -36,7 +54,7 @@ export default function EmojiPicker({ onPick, className = "" }) {
         <Smile className="h-4 w-4" />
       </button>
       {open && (
-        <div className="absolute bottom-full right-0 z-50 mb-1 max-h-64 w-64 overflow-y-auto border border-border bg-card p-2 shadow-xl">
+        <div id={pickerId} role="group" aria-label="Emoji" className="absolute bottom-full right-0 z-50 mb-1 max-h-64 w-64 overflow-y-auto border border-border bg-card p-2 shadow-xl">
           {EMOJI_GROUPS.map((group) => (
             <div key={group.label} className="mb-2 last:mb-0">
               <p className="px-1 pb-1 text-[9px] font-bold uppercase tracking-widest text-muted-foreground/60">{group.label}</p>

@@ -1,107 +1,188 @@
-import React, { useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { selectionChanged, lightImpact } from "@/lib/native/haptics";
-import { MapPin, Plus, Search } from "lucide-react";
+import { ArrowUpRight, ChevronDown, LockKeyhole, MapPin, PenLine, Search, Ticket, X } from "lucide-react";
 import { matchesDiscussion } from "./feed/discovery";
+import "./fan-tools.css";
 
-// Keep the original quick picks as examples. Anyone can enter the section
-// printed on their ticket, including one outside these ranges.
+// These shortcuts are examples, not a map. The section code on a ticket is
+// authoritative, including codes outside these ranges.
 const groups = [[101, 110], [114, 118], [120, 128], [140, 144]];
 
 function initialSection() {
   try {
-    return localStorage.getItem("rlt_seat_claimed")?.match(/^Section ([a-z0-9]{1,6})$/i)?.[1] || "";
+    return localStorage.getItem("rlt_seat_claimed")?.match(/^Section ([a-z0-9]{1,6})$/i)?.[1].toUpperCase() || "";
   } catch { return ""; }
+}
+
+// Only surface codes written in a post or reply. Repeated mentions in one
+// discussion represent a single search result, never a head count.
+function sectionsInPlay(threads) {
+  const counts = new Map();
+  for (const thread of threads) {
+    const seen = new Set();
+    const posts = [thread];
+    while (posts.length) {
+      const post = posts.pop();
+      for (const value of [post.title, post.body]) {
+        const matches = String(value || "").matchAll(/\bsec(?:tion)?\.?\s*([a-z0-9]{1,6})\b/gi);
+        for (const [, code] of matches) {
+          if (/\d/.test(code)) seen.add(code.toUpperCase());
+        }
+      }
+      for (const reply of post.replies || []) posts.push(reply);
+    }
+    for (const code of seen) counts.set(code, (counts.get(code) || 0) + 1);
+  }
+  return Array.from(counts).sort((a, b) => b[1] - a[1]).slice(0, 6);
+}
+
+// Decorative overhead bowl and pitch. The board deliberately assigns no
+// section numbers or seating directions to the stands.
+function StadiumArt() {
+  return (
+    <svg className="stand-illustration" aria-hidden="true" viewBox="0 0 320 210" fill="none">
+      <defs>
+        <linearGradient id="stand-brass" x2="0" y2="1">
+          <stop stopColor="#fff2c1"/><stop offset=".3" stopColor="#976239"/>
+          <stop offset=".76" stopColor="#eb9d47"/><stop offset="1" stopColor="#ffdf89"/>
+        </linearGradient>
+        <linearGradient id="stand-grass" x1="0" y1="0" x2="1" y2="1">
+          <stop stopColor="#1f9678"/><stop offset="1" stopColor="#0c514c"/>
+        </linearGradient>
+        <pattern id="stand-seats" width="5" height="4" patternUnits="userSpaceOnUse">
+          <path d="M0 1h3.4M2 3h3" stroke="#7893b9" strokeWidth=".9"/>
+        </pattern>
+      </defs>
+      <g transform="rotate(-12 160 105)">
+        <rect x="11" y="24" width="298" height="174" rx="80" fill="#030919" stroke="#050916" strokeWidth="5"/>
+        <rect x="10" y="16" width="300" height="174" rx="80" fill="#233751" stroke="url(#stand-brass)" strokeWidth="3"/>
+        <rect x="15" y="21" width="290" height="164" rx="75" fill="url(#stand-seats)" stroke="#ffb556" strokeWidth="3" strokeDasharray="1 5"/>
+        <rect x="29" y="34" width="262" height="138" rx="61" stroke="#111e36" strokeWidth="5"/>
+        <rect x="29" y="34" width="262" height="138" rx="61" stroke="#f65b3e" strokeWidth="2" strokeDasharray="47 5"/>
+        <rect x="41" y="46" width="238" height="114" rx="47" stroke="#101a2e" strokeWidth="4"/>
+        <g stroke="#091426" strokeWidth="3">
+          {[88,112,136,160,184,208,232].map(x => (
+            <path key={x} d={`M${x} 23v38m0 84v38`}/>
+          ))}
+          <path d="M45 37l32 30M25 64l35 18M17 103h47M25 142l35-18M45 169l32-30M275 37l-32 30M295 64l-35 18M303 103h-47M295 142l-35-18M275 169l-32-30"/>
+        </g>
+        <rect x="57" y="53" width="206" height="100" rx="27" fill="#07172b" stroke="#fac274" strokeWidth="1.5"/>
+        <rect x="78" y="59" width="164" height="88" rx="2" fill="url(#stand-grass)" stroke="#cbffec"/>
+        <path d="M97 59v88m28 0V59m28 0v88m28 0V59m28 0v88" stroke="#e9ffeb" strokeOpacity=".07" strokeWidth="14"/>
+        <path d="M90 59v88M104 59v88M118 59v88M132 59v88M146 59v88M160 59v88M174 59v88M188 59v88M202 59v88M216 59v88M230 59v88" stroke="#b1ffdb" strokeOpacity=".48"/>
+        <path d="M89 59v88M160 59v88M231 59v88" stroke="#dcffeb" strokeWidth="1.5"/>
+        <path d="M80 96h14m-14 14h14m-7-14v14M226 96h14m-14 14h14m-7-14v14" stroke="#ffdda0" strokeWidth="2"/>
+        <path d="M90 19h140M90 187h140" stroke="#fff5cd" strokeWidth="4" strokeDasharray="11 3"/>
+        <path d="M55 17v30M40 32h30m175 101v38m-19-19h38" stroke="#fff6d1" strokeWidth="1.5"/>
+        <path className="stand-flash" d="M55 14l3 15 15 3-15 3-3 15-3-15-15-3 15-3ZM245 130l4 18 18 4-18 4-4 18-4-18-18-4 18-4Z" fill="#fff2ab"/>
+      </g>
+    </svg>
+  );
 }
 
 export default function StadiumSeatPlanner({ onFilterSearch, onClaimSeat, threads = [] }) {
   const [section, setSection] = useState(initialSection);
   const [group, setGroup] = useState(null);
+  const input = useRef(null);
   const valid = /^[a-z0-9]{1,6}$/i.test(section);
   const query = "Section " + section.toUpperCase();
   const count = valid ? threads.filter((thread) => matchesDiscussion(thread, query.toLowerCase())).length : 0;
+  const mentions = useMemo(() => sectionsInPlay(threads), [threads]);
+  const choose = (id) => {
+    if (section !== id) selectionChanged();
+    setSection(id);
+    if (id) input.current?.form?.scrollIntoView({ block: "nearest" });
+  };
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-white/15 bg-card/95">
-      <div className="relative border-b border-dashed border-white/20 bg-gradient-to-r from-primary/10 to-transparent p-5 sm:p-6">
-        <p className="community-kicker"><MapPin className="h-4 w-4" /> Allegiant Stadium</p>
-        <h2 className="font-display text-3xl uppercase leading-tight">Find fans in your section</h2>
-        <p className="mt-2 max-w-md text-sm leading-relaxed text-slate-300">
-          Use the section on your ticket to find meetups. Keep your row, seat number and ticket barcode private.
-        </p>
-      </div>
-      <div className="space-y-5 p-4 sm:p-6">
-        <form onSubmit={(event) => { event.preventDefault(); if (valid) onFilterSearch(query); }}>
-          <label htmlFor="stadium-section" className="mb-2 block text-sm font-semibold">Your section</label>
-          <input
-            id="stadium-section"
-            className="h-12 w-full rounded-lg border border-white/20 bg-background/80 px-4 text-base font-bold"
-            autoComplete="off"
-            maxLength={6}
-            placeholder="e.g. 124"
-            value={section}
-            onChange={(event) => setSection(event.target.value.trim().toUpperCase())}
-            aria-invalid={section !== "" && !valid}
-            aria-describedby="stadium-result"
-          />
-        </form>
+    <section className="stand-tools stand-locator" aria-labelledby="stand-title">
+      <header className="stand-masthead">
         <div>
-          <p className="mb-2 text-sm font-semibold">Or choose a range</p>
-          <div className="community-ranges">
-            <svg className="community-pitch" aria-hidden="true" viewBox="0 0 212 112">
-              <rect x="1" y="1" width="210" height="110" rx="6" fill="#063f36" stroke="#56b7a7" />
-              <path d="M10 2V110 M30 2V110 M50 2V110 M70 2V110 M90 2V110 M122 2V110 M142 2V110 M162 2V110 M182 2V110 M202 2V110" stroke="#5ad7b8" opacity=".25" />
-              <path d="M106 2V110 M10 2V110 M202 2V110" stroke="#bffbea" opacity=".7" strokeWidth="2" />
-              <path d="M3 40H14 M3 72H14 M7 40V72 M197 40H208 M197 72H208 M205 40V72" stroke="#ffdb89" strokeWidth="3" />
-            </svg>
+          <p className="stand-overline"><MapPin size={14}/> Allegiant Stadium</p>
+          <h2 id="stand-title">Find fans in <em>your section</em></h2>
+        </div>
+        <StadiumArt />
+      </header>
+      <div className="stand-content">
+        <form className="stand-ticket" onSubmit={event => {
+          event.preventDefault();
+          if (valid) { lightImpact(); onFilterSearch(query); }
+        }}>
+          <label htmlFor="stadium-section">Section on your ticket</label>
+          <div className="stand-field">
+            <Ticket size={21} aria-hidden="true" />
+            <input
+              ref={input}
+              id="stadium-section"
+              autoComplete="off"
+              spellCheck={false}
+              autoCapitalize="characters"
+              enterKeyHint="search"
+              maxLength={6}
+              placeholder="e.g. 124"
+              value={section}
+              onChange={event => setSection(event.target.value.trim().toUpperCase())}
+              aria-invalid={section !== "" && !valid}
+              aria-describedby="stadium-result stand-privacy"
+            />
+            {section && <button type="button" className="stand-clear" aria-label="Clear section" onClick={() => {
+              choose("");
+              input.current?.focus();
+            }}><X size={18}/></button>}
+            <button type="submit" className="stand-go" disabled={!valid}><Search size={17}/>Find posts</button>
+          </div>
+          <p id="stadium-result" role="status">
+            {!section ? "Enter a code or choose a shortcut below."
+              : !valid ? "Use only letters and numbers."
+              : count ? count + (count === 1 ? " discussion mentions " : " discussions mention ") + query + "."
+              : "No discussions yet for " + query + "."}
+          </p>
+          <button type="button" className="stand-compose" disabled={!valid} onClick={() => {
+            lightImpact();
+            onClaimSeat(query);
+          }}>
+            <PenLine size={17} /> Write a meetup post <ArrowUpRight size={16} />
+          </button>
+        </form>
+        {mentions.length > 0 && (
+          <div className="stand-mentions">
+            <h3>Sections in discussion</h3>
+            <div>
+              {mentions.map(([code, posts]) => (
+                <button type="button" key={code} aria-pressed={code === section}
+                  aria-label={`Section ${code} in ${posts} ${posts === 1 ? "discussion" : "discussions"}`}
+                  onClick={() => choose(code)}>
+                  {code}<span>{posts}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <div className="stand-numbers">
+          <h3>Section shortcuts</h3>
+          <div className="stand-ranges">
             {groups.map(([start, end]) => (
-              <button
-                type="button"
-                key={start}
-                aria-expanded={group?.[0] === start}
-                onClick={() => { selectionChanged(); setGroup(group?.[0] === start ? null : [start, end]); }}
-                className="min-h-11 rounded-lg border border-white/15 text-sm font-semibold tabular-nums hover:bg-white/5 aria-expanded:border-accent/60 aria-expanded:bg-accent/10 aria-expanded:text-accent"
-              >
-                {start} – {end}
+              <button type="button" key={start} aria-expanded={group?.[0] === start}
+                aria-controls={group?.[0] === start ? "stand-codes" : undefined}
+                onClick={() => { selectionChanged(); setGroup(group?.[0] === start ? null : [start, end]); }}>
+                {start}–{end} <ChevronDown size={15}/>
               </button>
             ))}
           </div>
-          <p className="mt-2 text-xs text-muted-foreground">Section shortcuts only. Check your ticket for seat directions.</p>
           {group && (
-            <div className="mt-2 grid grid-cols-3 gap-2 rounded-lg bg-background/70 p-2 sm:grid-cols-5">
-              {Array.from({ length: group[1] - group[0] + 1 }, (_, i) => String(i + group[0])).map((id) => (
-                <button
-                  type="button"
-                  key={id}
-                  aria-pressed={section === id}
-                  aria-label={"Section " + id}
-                  className="min-h-11 rounded-lg border border-white/15 text-sm font-bold hover:bg-white/5 aria-pressed:bg-primary aria-pressed:text-primary-foreground"
-                  onClick={() => { if (section !== id) selectionChanged(); setSection(id); }}
-                >
+            <div id="stand-codes" className="stand-codes">
+              {Array.from({ length: group[1] - group[0] + 1 }, (_, i) => String(i + group[0])).map(id => (
+                <button type="button" key={id} aria-pressed={section === id}
+                  aria-label={"Section " + id} onClick={() => choose(id)}>
                   {id}
                 </button>
               ))}
             </div>
           )}
-        </div>
-        <div className="border-t border-white/15 pt-4">
-          <p id="stadium-result" role="status" className="text-sm leading-relaxed text-slate-300">
-            {!section ? "Choose a section to search or write a meetup post."
-              : !valid ? "Use only letters and numbers."
-              : count ? count + (count === 1 ? " discussion mentions " : " discussions mention ") + query + "."
-              : "No discussions found for " + query + ". Start a meetup post."}
-          </p>
-          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <button type="button" disabled={!valid} onClick={() => { lightImpact(); onFilterSearch(query); }}
-              className="flex min-h-12 items-center justify-center gap-2 rounded-lg border border-white/20 text-sm font-bold hover:bg-white/5 disabled:opacity-50">
-              <Search className="h-4 w-4" /> Find posts
-            </button>
-            <button type="button" disabled={!valid} onClick={() => onClaimSeat(query)}
-              className="flex min-h-12 items-center justify-center gap-2 rounded-lg bg-primary text-sm font-bold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
-              <Plus className="h-4 w-4" /> Write a meetup post
-            </button>
-          </div>
+          <p>Other section? Enter the code from your ticket above.</p>
         </div>
       </div>
+      <p id="stand-privacy"><LockKeyhole size={15} />Keep your row, seat number and ticket barcode private.</p>
     </section>
   );
 }

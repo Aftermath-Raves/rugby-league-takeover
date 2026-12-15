@@ -1,20 +1,16 @@
-/* ━━━ Thread Detail Modal ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
- * Extracted verbatim from src/pages/Forum.jsx (behaviour-preserving).
- */
-import React, { useState, useRef, useEffect, memo } from "react";
+import React, { useState, useRef, useEffect, useMemo, useCallback, memo } from "react";
 import { lockBodyScroll } from "@/lib/scroll-lock";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { countReplies } from "./discovery";
 import { Link } from "react-router-dom";
-import { motion } from "framer-motion";
-import { Send, MessageCircle, X, Eye, Pencil, Flag } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
+import { ArrowUp, ArrowUpRight, CornerDownRight, MessageCircle, X, Eye, Pencil, Flag, Pin } from "lucide-react";
 import { base44 } from "@/api/base44Client";
-import { Button } from "@/components/ui/button";
+import { selectionChanged, lightImpact } from "@/lib/native/haptics";
 import { toast } from "@/components/ui/use-toast";
-import ReplyTree from "@/components/forum/ReplyTree";
+import ReplyTree, { ReplyComposer } from "@/components/forum/ReplyTree";
 import ReactionPicker from "@/components/forum/ReactionPicker";
 import ForumMedia from "@/components/forum/ForumMedia";
-import MentionTextarea from "@/components/forum/MentionTextarea";
 import { MarkdownBody } from "@/lib/markdown";
 import UserAvatar from "./UserAvatar";
 import UserProfileHoverCard from "./UserProfileHoverCard";
@@ -24,17 +20,74 @@ import UserAchievements from "./UserAchievements";
 import { ShareButton, SaveButton } from "./ShareSaveButtons";
 import { getCategoryMeta, getEngagement, timeAgo, parseForumDate } from "./forumHelpers";
 
-const ThreadDetailModal = memo(function ThreadDetailModal({ post, onClose, isAuthenticated, user, isModerator, appReady, isSubmitting, replyDraft, onUpdateReply, onReply, onEditPost, replyApi, activeReplyDraft, authorPostCounts, authorReplyCounts, resolveAvatar, resolveMeta, reactionProfiles }) {
+function findReply(replies, target) {
+  if (!target) return null;
+  for (const reply of replies) {
+    if (reply.id === target) return reply;
+    const nested = reply.replies && findReply(reply.replies, target);
+    if (nested) return nested;
+  }
+  return null;
+}
+
+// A sliver of the terraces, printed into the post header.
+function Terrace() {
+  return (
+    <svg className="rlt-terrace" viewBox="0 0 420 160" aria-hidden="true" fill="none">
+      <defs>
+        <pattern id="rlt-seating" width="9" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-12)">
+          <path d="M0 1h5m1 4h2" stroke="#ffcf87" strokeWidth="2" />
+        </pattern>
+        <pattern id="rlt-lamps" width="7" height="7" patternUnits="userSpaceOnUse">
+          <circle cx="3" cy="3" r="2.4" fill="#fff6ce" />
+        </pattern>
+        <linearGradient id="rlt-flood" x1="0" x2=".2" y1="0" y2="1">
+          <stop stopColor="#ffc271" stopOpacity=".62" /><stop offset="1" stopColor="#ffab28" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d="M0 160Q245 150 420 18V160Z" fill="url(#rlt-seating)" opacity=".65" />
+      <path d="M0 154Q245 144 420 12M96 160Q340 115 420 44" stroke="#ffbb67" strokeWidth="2" />
+      <path d="M20 144Q240 134 420 0" stroke="#ff7756" strokeWidth="3" strokeDasharray="12 4" />
+      <path d="m241 26 55-17 94 136H89Z" fill="url(#rlt-flood)" />
+      <path d="m277 32 17 56M258 37l18 61m2-4 13-16-23-12 13-17-23-10" stroke="#c79064" strokeWidth="2" />
+      <g transform="translate(238 23) rotate(-17)">
+        <rect width="63" height="21" fill="url(#rlt-lamps)" />
+      </g>
+    </svg>
+  );
+}
+
+const ThreadDetailModal = memo(function ThreadDetailModal({
+  post, jumpReplyId, onClose, isAuthenticated, user, appReady, isSubmitting, replyDraft,
+  onUpdateReply, onReply, onEditPost, replyApi, activeReplyDraft,
+  authorPostCounts, authorReplyCounts, resolveAvatar, resolveMeta, reactionProfiles,
+}) {
   const meta = getCategoryMeta(post.category);
   const MetaIcon = meta.icon;
   const engagement = getEngagement(post);
-  const replies = post.replies || [];
-  const replyCount = countReplies(post);
+  const replies = useMemo(() => post.replies || [], [post.replies]);
+  const replyCount = useMemo(() => countReplies(post), [post]);
   const panelRef = useRef(null);
   const queryClient = useQueryClient();
+  const reduce = useReducedMotion();
+  const viewport = useRef(null);
+  const comments = useRef(null);
+  const progress = useRef(null);
+  // Flat order also exposes deeply nested matches, normally folded on arrival.
+  const [newest, setNewest] = useState(Boolean(jumpReplyId));
+  const [uploading, setUploading] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const target = useMemo(() => findReply(replies, replyApi?.activeReplyId), [replies, replyApi?.activeReplyId]);
+  const author = resolveMeta?.(post.user_id);
   const reactMutation = useMutation({
     mutationFn: (emoji) => base44.functions.invoke("forumAction", { action: "react", postId: post.id, emoji }),
-    onSuccess: (res) => { queryClient.invalidateQueries({ queryKey: ["forumPosts"] }); queryClient.invalidateQueries({ queryKey: ["forumAvatars"] }); queryClient.invalidateQueries({ queryKey: ["dailyMissions"] }); if (res?.data?.reward) toast({ title: `+${res.data.reward.xp} XP · +${res.data.reward.chips} chips`, description: res.data.reward.rank }); },
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ["forumPosts"] });
+      queryClient.invalidateQueries({ queryKey: ["forumAvatars"] });
+      queryClient.invalidateQueries({ queryKey: ["dailyMissions"] });
+      const reward = res?.data?.reward;
+      if (reward) toast({ title: `+${reward.xp} XP · +${reward.chips} chips`, description: reward.rank });
+    },
   });
   const onReact = (emoji) => { if (!reactMutation.isPending) reactMutation.mutate(emoji); };
   const isOwner = isAuthenticated && user?.id && String(post.user_id) === String(user.id);
@@ -44,8 +97,8 @@ const ThreadDetailModal = memo(function ThreadDetailModal({ post, onClose, isAut
   useEffect(() => {
     if (!reportOpen) return;
     const handler = (e) => { if (reportRef.current && !reportRef.current.contains(e.target)) setReportOpen(false); };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
+    document.addEventListener("pointerdown", handler);
+    return () => document.removeEventListener("pointerdown", handler);
   }, [reportOpen]);
 
   // Lock body scroll (ref-counted — the compose sheet can open on top of this
@@ -61,14 +114,16 @@ const ThreadDetailModal = memo(function ThreadDetailModal({ post, onClose, isAut
   }, []);
 
   const handleKeys = (event) => {
-    if (event.defaultPrevented || !panelRef.current?.contains(event.target)) return;
+    if (event.defaultPrevented || event.nativeEvent.isComposing || !panelRef.current?.contains(event.target)) return;
     if (event.key === "Escape") {
-      if (reportOpen) setReportOpen(false);
-      else onClose();
+      if (reportOpen) {
+        setReportOpen(false);
+        reportRef.current?.querySelector("button")?.focus();
+      } else onClose();
     }
     if (event.key !== "Tab") return;
     const fields = Array.from(panelRef.current.querySelectorAll("button:not(:disabled), a[href], textarea, input, select, [tabindex='0']"))
-      .filter((node) => node.offsetParent !== null);
+      .filter((node) => node.tabIndex >= 0 && node.offsetParent !== null);
     const first = fields[0];
     const last = fields.at(-1);
     if (event.shiftKey && (event.target === first || event.target === panelRef.current)) {
@@ -80,205 +135,204 @@ const ThreadDetailModal = memo(function ThreadDetailModal({ post, onClose, isAut
     }
   };
 
+  // The visual viewport shrinks with the software keyboard on iOS even when
+  // the layout viewport does not. Keep the actual editor inside the visible area.
+  useEffect(() => {
+    const view = window.visualViewport;
+    const panel = panelRef.current;
+    if (!view || !panel) return;
+    const resize = () => {
+      if (view.scale !== 1) return;
+      panel.style.setProperty("--reader-height", view.height + "px");
+      panel.style.setProperty("--reader-offset", view.offsetTop + "px");
+    };
+    resize();
+    view.addEventListener("resize", resize);
+    view.addEventListener("scroll", resize);
+    return () => {
+      view.removeEventListener("resize", resize);
+      view.removeEventListener("scroll", resize);
+    };
+  }, []);
+
+  useEffect(() => {
+    const container = viewport.current;
+    const update = () => {
+      const distance = container.scrollHeight - container.clientHeight;
+      const fraction = distance > 0 ? Math.min(1, Math.max(0, container.scrollTop / distance)) : 0;
+      if (progress.current) progress.current.style.transform = `scaleX(${fraction})`;
+      setScrolled(container.scrollTop > 76);
+    };
+    update();
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(update) : null;
+    observer?.observe(container);
+    observer?.observe(container.firstElementChild);
+    container.addEventListener("scroll", update, { passive: true });
+    return () => {
+      observer?.disconnect();
+      container.removeEventListener("scroll", update);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!jumpReplyId) return;
+    const frame = requestAnimationFrame(() => {
+      const container = viewport.current;
+      const match = container?.querySelector('[data-jump-reply="true"]');
+      if (!match) return;
+      match.focus({ preventScroll: true });
+      container.scrollTop += match.getBoundingClientRect().top - container.getBoundingClientRect().top - 64;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [jumpReplyId]);
+
+  const jump = (toTop) => {
+    selectionChanged();
+    const container = viewport.current;
+    const dest = toTop ? container : comments.current;
+    dest.focus({ preventScroll: true });
+    const top = toTop ? 0 : dest.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
+    container.scrollTo({ top, behavior: reduce ? "auto" : "smooth" });
+  };
+  const focusComposer = useCallback(() => {
+    panelRef.current?.querySelector("#thread-reply")?.focus({ preventScroll: true });
+  }, []);
+  const title = post.title || "Discussion thread";
+
   return (
     <>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: 0.2, ease: "linear" }}
-        style={{ willChange: "opacity" }}
-        className="fixed inset-0 z-[200] bg-black/65"
-        onClick={onClose}
-      />
-      <motion.div
-        initial={{ opacity: 0, y: 60, scale: 0.96 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 60, scale: 0.96 }}
-        transition={{ type: "tween", ease: [0.16, 1, 0.3, 1], duration: 0.3 }}
-        style={{ willChange: "transform, opacity" }}
-        ref={panelRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="community-thread-title"
-        onKeyDown={handleKeys}
-        className="community-thread rounded-t-2xl md:rounded-2xl ios-sheet fixed inset-x-0 bottom-0 z-[200] flex max-h-[92dvh] flex-col overflow-hidden border-t border-border/60 bg-card shadow-2xl shadow-black/30 md:inset-x-[10%] md:inset-y-[max(2rem,var(--safe-top))] md:max-h-none md:border"
-      >
-        {/* Top accent */}
-        <div className={`h-[3px] w-full bg-gradient-to-r ${meta.gradient}`} />
-
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-border/30 px-4 py-3 shrink-0 sm:px-6 sm:py-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className={`p-2 bg-gradient-to-br ${meta.gradient} border border-border/30`}>
-              <MetaIcon className={`h-4 w-4 ${meta.accent}`} />
-            </div>
-            <div className="min-w-0">
-              <p className={`text-[11px] font-bold uppercase tracking-[0.25em] ${meta.accent}`}>{meta.label}</p>
-              <h2 id="community-thread-title" className="font-display text-lg md:text-xl uppercase tracking-wide text-foreground line-clamp-2 break-words">{post.title || "Discussion Thread"}</h2>
-            </div>
+      <motion.div aria-hidden="true" className="rlt-reader-backdrop" onClick={onClose}
+        initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+        transition={{ duration: reduce ? 0 : 0.18 }} />
+      <motion.div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true"
+        aria-labelledby="community-thread-title" onKeyDown={handleKeys}
+        className="community-thread rlt-reader"
+        initial={reduce ? false : { opacity: 0, y: 40 }} animate={{ opacity: 1, y: 0 }}
+        exit={reduce ? { opacity: 0 } : { opacity: 0, y: 24 }}
+        transition={{ duration: reduce ? 0 : 0.26, ease: [0.16, 1, 0.3, 1] }}>
+        <div className="rlt-reader-bar">
+          <button type="button" className="rlt-reader-close" onClick={() => { lightImpact(); onClose(); }}
+            aria-label="Close thread" title="Close thread"><X size={21} /></button>
+          <div className="rlt-reader-caption">
+            {scrolled ? <span>{title}</span> : <><MetaIcon size={16} /><span>{meta.label}</span></>}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-11 w-11 shrink-0 items-center justify-center border border-border/30 hover:border-border text-muted-foreground hover:text-foreground transition-all hover:bg-muted/10"
-            aria-label="Close thread"
-          >
-            <X className="h-4 w-4" />
+          <button type="button" onClick={() => jump(scrolled)}
+            aria-label={scrolled ? "Back to original post" : "Go to replies"} title={scrolled ? "Back to original post" : "Go to replies"}>
+            {scrolled ? <ArrowUp size={18} /> : <><MessageCircle size={17} />{replyCount}</>}
           </button>
+          <ShareButton post={post} />
+          <SaveButton post={post} />
+          <span ref={progress} className="rlt-reader-progress" aria-hidden="true" />
         </div>
-
-        {/* Scrollable content */}
-        <div className="ios-scroll flex-1 overflow-y-auto cmd-scrollbar">
-          <div className="p-4 sm:p-6 md:p-8">
-            {/* Author info */}
-            <div className="flex items-start gap-3 mb-6">
-              <UserProfileHoverCard name={post.author_name} meta={resolveMeta ? resolveMeta(post.user_id) : null} authorPostCounts={authorPostCounts} authorReplyCounts={authorReplyCounts}>
-                <UserAvatar name={post.author_name} size="lg" src={resolveAvatar ? resolveAvatar(post.user_id, post.author_avatar) : post.author_avatar} />
-              </UserProfileHoverCard>
-              <div className="min-w-0 break-words">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="text-sm font-bold text-foreground">{post.author_name || "Anonymous"}</span>
-                  <AuthorBadge name={post.author_name} authorPostCounts={authorPostCounts} />
-                  <AuthorMeta meta={resolveMeta ? resolveMeta(post.user_id) : null} />
-                  <UserAchievements isMe={user && String(post.user_id) === String(user.id)} />
-                  <span className="text-[10px] text-slate-300 font-bold">•</span>
-                  <span title={parseForumDate(post.created_date)?.toLocaleString("en-AU") || undefined} className="text-[10px] font-mono text-slate-200 font-bold tabular-nums">{timeAgo(post.created_date)}</span>
-                  {isEdited && <span className="text-[10px] italic text-muted-foreground">(edited)</span>}
+        <div ref={viewport} className="rlt-reader-viewport ios-scroll cmd-scrollbar" tabIndex={0}
+          aria-label="Post and replies" role="region">
+          <div>
+            <article className="rlt-original">
+              <div className="rlt-original-lead">
+                <Terrace />
+                <div className="rlt-original-label">
+                  {post.is_pinned && <span><Pin size={13} /> Pinned</span>}
+                  <time title={parseForumDate(post.created_date)?.toLocaleString("en-AU")}>{timeAgo(post.created_date)}</time>
+                  {isEdited && <span>Edited</span>}
+                  <span><Eye size={14} /> {engagement.views} {engagement.views === 1 ? "view" : "views"}</span>
                 </div>
-                <div className="flex items-center gap-3 mt-1 text-[10px] text-slate-300 font-semibold">
-                  <span className="flex items-center gap-1"><Eye className="h-3 w-3 text-primary" /> {engagement.views} views</span>
-                  <span className="flex items-center gap-1"><MessageCircle className="h-3 w-3 text-accent" /> {replyCount} {replyCount === 1 ? "reply" : "replies"}</span>
+                <h2 id="community-thread-title">{title}</h2>
+                <div className="rlt-original-byline">
+                  <UserProfileHoverCard name={post.author_name} meta={author} authorPostCounts={authorPostCounts} authorReplyCounts={authorReplyCounts}>
+                    <UserAvatar name={post.author_name} size="lg" src={resolveAvatar ? resolveAvatar(post.user_id, post.author_avatar) : post.author_avatar} />
+                  </UserProfileHoverCard>
+                  <div>
+                    <div className="rlt-original-name">
+                      <strong>{post.author_name || "Anonymous"}</strong>
+                      <AuthorBadge name={post.author_name} authorPostCounts={authorPostCounts} />
+                      <UserAchievements isMe={user && String(post.user_id) === String(user.id)} />
+                    </div>
+                    <div className="rlt-original-meta"><AuthorMeta meta={author} /></div>
+                  </div>
                 </div>
               </div>
-            </div>
+              <div className="rlt-original-body">
+                <MarkdownBody text={post.body} className="rlt-thread-prose" />
+                <ForumMedia url={post.media_url} type={post.media_type} />
+                <div className="rlt-reader-actions">
+                  <ReactionPicker reactions={post.reactions} legacyLikes={engagement.likes} currentUserId={user?.id}
+                    isAuthenticated={isAuthenticated} onReact={onReact} isPending={reactMutation.isPending} reactionProfiles={reactionProfiles} />
+                  {isOwner && onEditPost && (
+                    <button type="button" onClick={() => { onClose(); onEditPost(post); }}
+                      className="rlt-original-edit" title="Edit this post" aria-label="Edit this post">
+                      <Pencil size={16} /><span>Edit</span>
+                    </button>
+                  )}
+                  <div className="rlt-reader-report" ref={reportRef}>
+                    <button type="button" onClick={() => setReportOpen(!reportOpen)}
+                      title="Report this post" aria-label="Report post" aria-expanded={reportOpen}>
+                      <Flag size={16} />
+                    </button>
+                    {reportOpen && (
+                      <div className="rlt-report-reasons" role="group" aria-label="Report reason">
+                        <strong>Report as</strong>
+                        {["Spam", "Harassment", "Off-topic", "Other"].map(reason => (
+                          <button key={reason} type="button" onClick={() => {
+                            setReportOpen(false);
+                            reportRef.current?.querySelector("button")?.focus();
+                            base44.functions.invoke("forumAction", { action: "report", postId: post.id, reason })
+                              .then(() => {
+                                queryClient.invalidateQueries({ queryKey: ["forumPosts"] });
+                                toast({ title: "Report submitted", description: `Reason: ${reason}` });
+                              })
+                              .catch(err => toast(err?.status === 401
+                                ? { title: "Sign in to report", description: "Reporting a post needs an account." }
+                                : { title: "Report failed", description: "Please try again." }));
+                          }}>{reason}</button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </article>
 
-            {/* Full body */}
-            <div className="prose prose-invert max-w-none">
-              <MarkdownBody text={post.body} className="break-words" />
-              <ForumMedia url={post.media_url} type={post.media_type} />
-            </div>
-
-            {/* Engagement */}
-            <div className="mt-6 flex flex-wrap items-center gap-1 border-t border-border/20 pt-4">
-              <ReactionPicker reactions={post.reactions} legacyLikes={engagement.likes} currentUserId={user?.id} isAuthenticated={isAuthenticated} onReact={onReact} isPending={reactMutation.isPending} reactionProfiles={reactionProfiles} />
-
-              {isOwner && onEditPost && (
-                <button
-                  type="button"
-                  onClick={() => { onClose(); onEditPost(post); }}
-                  className="forum-action-button flex min-h-11 items-center justify-center gap-1.5 px-3 py-2 text-xs text-slate-300 hover:text-primary transition-colors border border-transparent"
-                  title="Edit this post"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline text-[10px] uppercase tracking-wider">Edit</span>
-                </button>
-              )}
-
-              <div className="relative" ref={reportRef}>
-                <button
-                  type="button"
-                  onClick={() => setReportOpen(!reportOpen)}
-                  className="forum-action-button flex min-h-11 items-center justify-center gap-1.5 px-3 py-2 text-xs text-slate-300 hover:text-amber-400 transition-colors border border-transparent"
-                  title="Report this post"
-                >
-                  <Flag className="h-3.5 w-3.5" />
-                </button>
-                {reportOpen && (
-                  <div className="absolute bottom-full left-0 mb-1 z-20 w-40 border border-border/60 bg-card shadow-xl py-1">
-                    {["Spam", "Harassment", "Off-topic", "Other"].map((reason) => (
-                      <button
-                        key={reason}
-                        type="button"
-                        className="w-full text-left px-3 py-2 text-xs text-slate-200 hover:bg-muted/20 hover:text-foreground transition-colors"
-                        onClick={() => {
-                          setReportOpen(false);
-                          // This used to only toast — the report never reached the
-                          // server. This modal is where the push-notification deep
-                          // link lands, so it is the path an abuse victim's friend
-                          // takes; a fake confirmation suppressed the escalation.
-                          base44.functions
-                            .invoke("forumAction", { action: "report", postId: post.id, reason })
-                            .then(() => {
-                              queryClient.invalidateQueries({ queryKey: ["forumPosts"] });
-                              toast({ title: "Report submitted", description: `Reason: ${reason}` });
-                            })
-                            .catch((err) =>
-                              toast(
-                                // The report button is not auth-gated, and the
-                                // server now requires an account. Without this a
-                                // logged-out fan just gets "try again" forever.
-                                err?.status === 401
-                                  ? { title: "Sign in to report", description: "Reporting a post needs an account." }
-                                  : { title: "Report failed", description: "Please try again." }
-                              )
-                            );
-                        }}
-                      >
-                        {reason}
+            <section ref={comments} className="rlt-reader-discussion" tabIndex={-1} aria-label="Replies">
+              <div className="rlt-reader-divider">
+                <h3>{replyCount} {replyCount === 1 ? "Reply" : "Replies"}</h3>
+                {replyCount > 1 && (
+                  <div role="group" aria-label="Reply order">
+                    {[false, true].map(recent => (
+                      <button key={String(recent)} type="button" aria-pressed={newest === recent}
+                        onClick={() => { if (newest !== recent) { selectionChanged(); setNewest(recent); } }}>
+                        {recent ? "Newest" : "Threaded"}
                       </button>
                     ))}
                   </div>
                 )}
               </div>
-
-              <ShareButton post={post} />
-              <SaveButton post={post} />
-            </div>
-
-            {/* All replies */}
-            {replies.length > 0 && (
-              <div className="mt-6 border-t border-border/20 pt-6">
-                <p className="text-xs font-bold uppercase tracking-[0.25em] text-slate-300 flex items-center gap-1.5 mb-4">
-                  <MessageCircle className="h-3 w-3" />
-                  {replyCount} {replyCount === 1 ? "Reply" : "Replies"}
-                </p>
-                <ReplyTree replies={replies} activeReplyDraft={activeReplyDraft} {...replyApi} />
-              </div>
-            )}
+              {replies.length ? (
+                <ReplyTree replies={replies} {...replyApi} jumpReplyId={jumpReplyId}
+                  isSubmitting={isSubmitting || uploading} newest={newest} authorId={post.user_id}
+                  onFocusComposer={focusComposer} authorPostCounts={authorPostCounts} authorReplyCounts={authorReplyCounts} />
+              ) : (
+                <div className="rlt-reader-empty">
+                  <CornerDownRight size={19} /> Be the first to reply.
+                </div>
+              )}
+            </section>
           </div>
         </div>
 
-        {/* Sticky reply form at bottom */}
-        <div className="ios-keyboard-spacer shrink-0 border-t border-border/30 bg-card/80 p-4 backdrop-blur-sm md:p-6">
+        <div className="rlt-reader-footer">
           {!isAuthenticated ? (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-xs text-slate-300">Sign in to reply and join the discussion.</p>
-              <Button asChild size="mobile" className="rounded-none bg-primary text-[10px] font-bold uppercase tracking-wider text-white">
-                <Link to="/login?next=%2Fforum">Sign in to reply</Link>
-              </Button>
+            <div className="rlt-reader-signin">
+              <span>Join the discussion</span>
+              <Link to={`/login?next=${encodeURIComponent("/forum?thread=" + encodeURIComponent(post.id))}`}>
+                Sign in to reply <ArrowUpRight size={17} />
+              </Link>
             </div>
           ) : (
-          <form onSubmit={(e) => onReply(post, e)} className="space-y-3">
-            <label htmlFor="thread-reply" className="block text-xs font-bold text-slate-200">Write a reply</label>
-            <div className="flex gap-3">
-              <div className="shrink-0 hidden sm:block">
-                <UserAvatar name={user?.full_name || user?.email} size="sm" src={user?.avatar_url} />
-              </div>
-              <div className="min-w-0 flex-1 space-y-2">
-                <MentionTextarea
-                  id="thread-reply"
-                  required
-                  people={replyApi?.people}
-                  placeholder={`Reply to ${post.author_name || "this thread"}… use @ to mention`}
-                  value={replyDraft.body}
-                  onChange={(val) => onUpdateReply(post.id, { body: val })}
-                  className="min-h-16 rounded-none border-border bg-background text-sm leading-relaxed resize-none"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end">
-              <Button
-                type="submit"
-                size="mobile"
-                disabled={!appReady || !replyDraft.body || isSubmitting}
-                className="rounded-none bg-primary text-[10px] font-bold uppercase tracking-wider text-white shadow-[0_0_10px_rgba(249,115,22,0.15)] transition-all hover:bg-primary/95 hover:shadow-[0_0_15px_rgba(249,115,22,0.4)]"
-              >
-                <Send className="mr-1.5 h-3.5 w-3.5" /> {isSubmitting ? "Sending…" : "Post Reply"}
-              </Button>
-            </div>
-          </form>
+            <ReplyComposer docked inputId="thread-reply" onUploadingChange={setUploading}
+              target={target || post} draft={target ? activeReplyDraft : replyDraft}
+              people={replyApi?.people} onReply={onReply} onUpdateReply={onUpdateReply}
+              appReady={appReady} isSubmitting={isSubmitting}
+              onCancel={target ? () => { replyApi.onToggleReply(target.id); focusComposer(); } : undefined} />
           )}
         </div>
       </motion.div>

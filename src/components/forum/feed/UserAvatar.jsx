@@ -1,41 +1,42 @@
-/* ━━━ User Avatar (Enhanced) ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
- * Extracted verbatim from src/pages/Forum.jsx (behaviour-preserving).
- */
-import React, { memo } from "react";
+import React, { memo, useState } from "react";
+import "./supporter.css";
 
-const UserAvatar = memo(function UserAvatar({ name, size = "md", showStatus = false, src = "" }) {
-  const initial = (name || "?")[0].toUpperCase();
-  const second = (name || "??").length > 1 ? name.split(/\s+/)?.[1]?.[0]?.toUpperCase() || "" : "";
-  const seed = [...(name || "")].reduce((t, c) => t + c.charCodeAt(0), 0);
-  const hues = [15, 45, 160, 220, 280, 330, 190, 30, 120, 350];
-  const hue = hues[seed % hues.length];
-  const sizes = { sm: "h-7 w-7 text-[9px]", md: "h-9 w-9 text-xs", lg: "h-11 w-11 text-sm", xl: "h-14 w-14 text-lg" };
+const sizes = { sm: 28, md: 38, lg: 44, xl: 56 };
+const colours = ["#ffcc73", "#77c5ea", "#f7785c", "#70cfbb", "#d2ddeb"];
 
+// An enamel shield with a rugby jersey's double V. Colours distinguish
+// monograms, without suggesting any team, status or paid membership.
+function SupporterCrest({ name }) {
+  const words = name.trim().split(/\s+/);
+  const letter = word => [...(word || "")][0] || "";
+  const initials = (letter(words[0]) + letter(words[1])).toUpperCase() || "?";
+  const hash = [...name].reduce((value, char) => (value * 31 + char.codePointAt(0)) >>> 0, 0);
   return (
-    <div className="relative shrink-0">
-      {src ? (
-        <img
-          src={src}
-          alt={name || "Member"}
-          className={`${sizes[size]} rounded-full object-cover`}
-          style={{ border: `1.5px solid hsl(${hue}, 70%, 55%, 0.4)`, boxShadow: `0 0 12px hsl(${hue}, 70%, 50%, 0.15)` }}
-        />
+    <svg viewBox="0 0 52 56" width="100%" height="100%" aria-hidden="true"
+      fill="none" style={{ color: colours[hash % colours.length] }}>
+      <path d="M26 1Q39 1 50 6V26Q50 44 26 55Q2 44 2 26V6Q13 1 26 1Z" fill="#0c172c" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M5 8Q26 0 47 8V20L26 29 5 20Z" fill="currentColor" opacity=".14" />
+      <path d="M5 8Q26 0 47 8" stroke="#fff" strokeOpacity=".5" />
+      <path d="M5 27 26 38 47 27 46 33 26 45 6 33Z" fill="currentColor" />
+      <path d="M10 38 26 48 42 38Q35 47 26 51Q17 47 10 38" fill="#fffcf3" />
+      <text x="26" y="28" textAnchor="middle" fontWeight="700" fontSize={initials.length > 2 ? 16 : 23}
+        fontFamily="var(--font-display)" letterSpacing=".3" fill="#fffaf0">{initials}</text>
+    </svg>
+  );
+}
+
+const UserAvatar = memo(function UserAvatar({ name, size = "md", src = "" }) {
+  const [broken, setBroken] = useState(null);
+  const label = String(name || "").trim();
+  return (
+    <span className="supporter-avatar" role="img" aria-label={label || "Member"}
+      style={{ width: sizes[size] || sizes.md, height: sizes[size] || sizes.md }}>
+      {src && src !== broken ? (
+        <img src={src} alt="" loading="lazy" decoding="async" onError={() => setBroken(src)} />
       ) : (
-        <div
-          className={`${sizes[size]} flex items-center justify-center font-bold uppercase tracking-wider rounded-full`}
-          style={{
-            background: `linear-gradient(135deg, hsl(${hue}, 75%, 45%) 0%, hsl(${(hue + 30) % 360}, 65%, 35%) 100%)`,
-            border: `1.5px solid hsl(${hue}, 70%, 55%, 0.4)`,
-            boxShadow: `0 0 12px hsl(${hue}, 70%, 50%, 0.15)`,
-          }}
-        >
-          {initial}{second}
-        </div>
+        <SupporterCrest name={label} />
       )}
-      {showStatus && (
-        <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 border-2 border-background cmd-pulse" />
-      )}
-    </div>
+    </span>
   );
 });
 

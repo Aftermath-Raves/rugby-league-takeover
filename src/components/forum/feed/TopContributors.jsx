@@ -1,58 +1,76 @@
-/* ━━━ Top Contributors Leaderboard ━━━━━━━━━━━━━━━━━━━━━━━
- * Extracted verbatim from src/pages/Forum.jsx (behaviour-preserving).
- */
 import React, { useMemo, memo } from "react";
-import { motion } from "framer-motion";
 import { Trophy } from "lucide-react";
+import { parseForumDate } from "@/lib/forum-dates";
 import UserAvatar from "./UserAvatar";
+import UserProfileHoverCard from "./UserProfileHoverCard";
+import "./supporter.css";
 
-const TopContributors = memo(function TopContributors({ allThreads }) {
-  const topUsers = useMemo(() => {
-    const totalCounts = {};
-    allThreads.forEach(t => {
-      const name = t.author_name;
-      if (name) totalCounts[name] = (totalCounts[name] || 0) + 1;
-      (t.replies || []).forEach(r => {
-        if (r.author_name) totalCounts[r.author_name] = (totalCounts[r.author_name] || 0) + 1;
-      });
-    });
-    return Object.entries(totalCounts)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
-      .map(([name, count]) => ({ name, count }));
-  }, [allThreads]);
+// Include all levels of published replies. Prefer the account id so two
+// people who chose the same display name do not share a score.
+export function useForumContributors(threads) {
+  return useMemo(() => {
+    const people = new Map();
+    const visit = (entry, reply) => {
+      const name = entry.author_name?.trim();
+      if (name) {
+        const key = entry.user_id ? `user-${entry.user_id}` : `name-${name}`;
+        const person = people.get(key) ?? {
+          key, userId: entry.user_id, posts: 0, replies: 0, last: -1,
+        };
+        if (reply) person.replies++;
+        else person.posts++;
+        const time = parseForumDate(entry.created_date)?.getTime() ?? 0;
+        if (time > person.last) {
+          person.name = name;
+          person.last = time;
+          person.avatar = entry.author_avatar || "";
+        }
+        people.set(key, person);
+      }
+      entry.replies?.forEach(item => visit(item, true));
+    };
+    threads?.forEach(thread => visit(thread, false));
+    return [...people.values()];
+  }, [threads]);
+}
 
-  if (topUsers.length === 0) return null;
+export function ContributorProfile({ fan, resolveAvatar, resolveMeta, children }) {
+  const image = resolveAvatar ? resolveAvatar(fan.userId, fan.avatar) : fan.avatar;
+  return (
+    <UserProfileHoverCard avatar={image} name={fan.name} meta={resolveMeta?.(fan.userId)}
+      authorPostCounts={{ [fan.name]: fan.posts }} authorReplyCounts={{ [fan.name]: fan.replies }}>
+      <UserAvatar name={fan.name} size="sm" src={image} />
+      {children}
+    </UserProfileHoverCard>
+  );
+}
 
-  const rankIcons = ["🥇", "🥈", "🥉"];
+const total = fan => fan.posts + fan.replies;
+
+const TopContributors = memo(function TopContributors({ allThreads, resolveAvatar, resolveMeta }) {
+  const people = useForumContributors(allThreads);
+  const leaders = useMemo(() => [...people]
+    .sort((a, b) => total(b) - total(a) || b.last - a.last)
+    .slice(0, 5), [people]);
+  if (!leaders.length) return null;
 
   return (
-    <div className="border border-border/50 bg-card/20 p-4 mt-4">
-      <div className="flex items-center gap-2 mb-3">
-        <Trophy className="h-3.5 w-3.5 text-amber-400" />
-        <p className="text-[9px] font-bold uppercase tracking-[0.25em] text-muted-foreground">Top Contributors</p>
-      </div>
-      <div className="space-y-2">
-        {topUsers.map((u, i) => (
-          <motion.div
-            key={u.name}
-            initial={{ opacity: 0, x: -8 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: i * 0.05 }}
-            className="flex items-center gap-2.5 py-1"
-          >
-            <span className="w-5 text-center text-sm shrink-0">
-              {i < 3 ? rankIcons[i] : <span className="text-[10px] font-mono font-bold text-slate-300">{i + 1}</span>}
+    <section className="supporter-standings">
+      <h3><Trophy size={18} aria-hidden="true" />Top contributors</h3>
+      <ol>
+        {leaders.map((fan, index) => (
+          <li key={fan.key}>
+            <span className="supporter-position" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+            <ContributorProfile fan={fan} resolveAvatar={resolveAvatar} resolveMeta={resolveMeta}>
+              <span className="supporter-name">{fan.name}</span>
+            </ContributorProfile>
+            <span className="supporter-total">
+              <strong>{total(fan)}</strong> {total(fan) === 1 ? "contribution" : "contributions"}
             </span>
-            <UserAvatar name={u.name} size="sm" />
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold text-foreground truncate">{u.name}</p>
-              <p className="text-[8px] text-slate-300 font-medium">{u.count} contributions</p>
-            </div>
-          </motion.div>
+          </li>
         ))}
-      </div>
-    </div>
+      </ol>
+    </section>
   );
 });
 

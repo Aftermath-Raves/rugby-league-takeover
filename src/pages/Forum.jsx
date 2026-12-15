@@ -5,14 +5,13 @@ import { Link, useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence, useInView, useReducedMotion } from "framer-motion";
 import {
   MessageSquare, Send, Pin, Search, MessageCircle, Heart,
-  TrendingUp, Users, Flame, Sparkles, Clock, Eye,
+  TrendingUp, Users, Flame, Sparkles, Clock, Eye, Activity, MessagesSquare, LayoutList, Rows3, ChevronRight, Megaphone, Check,
   X, SlidersHorizontal, Shirt, ChevronDown, ChevronUp, Trash2,
   Trophy, Reply, Shield, Pencil, Flag, Plane, ShoppingBag, CalendarDays, ArrowRight, Bookmark
 } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FORUM_CATEGORIES, buildForumThreads, buildPendingForumPost } from "@/lib/public-forms";
 import { appParams } from "@/lib/app-params";
 import { useAuth } from "@/lib/AuthContext";
@@ -25,21 +24,21 @@ import ForumMedia from "@/components/forum/ForumMedia";
 import MentionTextarea, { toHandle } from "@/components/forum/MentionTextarea";
 import { MarkdownBody } from "@/lib/markdown";
 import { isActiveMember } from "@/lib/membership";
-import MediaAttach from "@/components/forum/MediaAttach";
 import { topBadge, parseBadgeIds } from "@/lib/slot-badges";
 
 import { getCategoryMeta, timeAgo, parseForumDate } from "@/components/forum/feed/forumHelpers";
 import { ShareButton, SaveButton, getSavedPosts } from "@/components/forum/feed/ShareSaveButtons";
-import AnimatedNumber from "@/components/forum/feed/AnimatedNumber";
-import { matchesDiscussion, countReplies } from "@/components/forum/feed/discovery";
+import ForumMasthead from "@/components/forum/feed/ForumMasthead";
+import TopicArt, { topicLabel } from "@/components/forum/feed/TopicArt";
+import { discussionSummary, excerpt, countReplies } from "@/components/forum/feed/discovery";
 import "@/components/forum/community.css";
+import "@/components/forum/grandstand.css";
 import UserAvatar from "@/components/forum/feed/UserAvatar";
 import UserProfileHoverCard from "@/components/forum/feed/UserProfileHoverCard";
 import AuthorBadge from "@/components/forum/feed/AuthorBadge";
 import AuthorMeta from "@/components/forum/feed/AuthorMeta";
 import LiveActivityTicker from "@/components/forum/feed/LiveActivityTicker";
 import TrendingCard from "@/components/forum/feed/TrendingCard";
-import CategoryPill from "@/components/forum/feed/CategoryPill";
 import EmptyState from "@/components/forum/feed/EmptyState";
 import ScrollToTopButton from "@/components/forum/feed/ScrollToTopButton";
 import AdminConfirmSheet from "@/components/admin/shared/AdminConfirmSheet";
@@ -48,7 +47,7 @@ import OnlineUsersWidget from "@/components/forum/feed/OnlineUsersWidget";
 import CollapsibleGuidelines from "@/components/forum/feed/CollapsibleGuidelines";
 import FanRankCard from "@/components/forum/feed/FanRankCard";
 import DailyMissions from "@/components/forum/feed/DailyMissions";
-import { hasUnreadReplies, getUnreadReplyCount, getReadTimestamps, markThreadRead } from "@/lib/forum-read-tracker";
+import { getUnreadReplyCount, getReadTimestamps, markThreadRead } from "@/lib/forum-read-tracker";
 import { lockBodyScroll } from "@/lib/scroll-lock";
 import { successImpact, errorImpact, lightImpact, selectionChanged } from "@/lib/native/haptics";
 import { triggerAppStoreReview } from "@/components/AppStoreReviewPrompt";
@@ -58,6 +57,7 @@ const StadiumSeatPlanner = lazy(() => import("@/components/forum/StadiumSeatPlan
 const ScorePredictor = lazy(() => import("@/components/forum/ScorePredictor"));
 const SlotMachineBadgeUnlock = lazy(() => import("@/components/forum/SlotMachineBadgeUnlock"));
 const ThreadDetailModal = lazy(() => import("@/components/forum/feed/ThreadDetailModal"));
+const DiscussionForm = lazy(() => import("@/components/forum/feed/ComposeSidebar").then(m => ({ default: m.DiscussionForm })));
 const ComposeSidebar = lazy(() => import("@/components/forum/feed/ComposeSidebar"));
 
 
@@ -142,39 +142,27 @@ const getEngagement = (post) => {
 
 /* ━━━ Sort Tabs ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 const SORT_OPTIONS = [
-  { id: "latest", label: "Latest", icon: Clock },
-  { id: "hot", label: "Most liked", icon: Flame },
-  { id: "top", label: "Most viewed", icon: Trophy },
+  { id: "active", label: "Latest activity", icon: Activity },
+  { id: "latest", label: "New threads", icon: Clock },
+  { id: "hot", label: "Most liked", icon: Heart },
+  { id: "top", label: "Most viewed", icon: Eye },
+  { id: "busy", label: "Most replies", icon: MessagesSquare },
 ];
+const DENSITY_KEY = "rlt-forum-compact";
 
 function SortTabs({ active, onChange }) {
   return (
-    <div className="forum-sort-tabs grid grid-cols-3 border border-border/50 bg-card/30 p-0.5 sm:flex sm:items-center">
-      {SORT_OPTIONS.map((opt) => {
-        const isActive = active === opt.id;
-        return (
-          <button
-            key={opt.id}
-            aria-pressed={isActive}
-            type="button"
-            onClick={() => { if (!isActive) selectionChanged(); onChange(opt.id); }}
-            className={`relative flex min-h-11 items-center justify-center gap-1.5 px-2 py-2 text-xs font-semibold transition-all duration-200 ${
-              isActive ? "text-foreground" : "text-slate-300 hover:text-foreground"
-            }`}
-          >
-            <opt.icon className={`hidden h-3 w-3 sm:block ${isActive ? "text-primary" : ""}`} />
-            {opt.label}
-            {isActive && (
-              <motion.div
-                layoutId="sortTabBg"
-                className="pointer-events-none absolute inset-x-1 bottom-0 h-0.5 bg-accent"
-                transition={{ type: "spring", stiffness: 500, damping: 35 }}
-              />
-            )}
+    <fieldset className="forum-sort-tabs stand-options">
+      <legend>Order by</legend>
+      <div>
+        {SORT_OPTIONS.map(({ id, label, icon: Icon }) => (
+          <button key={id} type="button" aria-pressed={active === id}
+            onClick={() => { if (active !== id) selectionChanged(); onChange(id); }}>
+            <Icon size={16} />{label}
           </button>
-        );
-      })}
-    </div>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
@@ -231,7 +219,7 @@ function CommunityTabs({ options, value, onChange, label, savedCount }) {
 
 
 const ForumPostCard = memo(function ForumPostCard({
-  post, isAuthenticated, user, isModerator, appReady, isSubmitting,
+  post, summary, spotlight, compact, reading, isAuthenticated, user, isModerator, appReady, isSubmitting,
   replyOpen, replyDraft, onToggleReply, onUpdateReply, onReply, index,
   onOpenThread, onDeletePost, onEditPost, replyApi, activeReplyDraft, authorPostCounts, authorReplyCounts, resolveAvatar, resolveMeta, reactionProfiles,
 }) {
@@ -252,11 +240,14 @@ const ForumPostCard = memo(function ForumPostCard({
   useEffect(() => {
     if (!isInView || !post.id || typeof window === "undefined") return;
     const key = `rlt_viewed_${post.id}`;
-    if (sessionStorage.getItem(key)) return;
-    sessionStorage.setItem(key, "1");
+    try {
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "1");
+    } catch { /* storage may be blocked */ }
     base44.functions.invoke("forumAction", { action: "view", postId: post.id }).catch(() => {});
   }, [isInView, post.id]);
-  const [cardOpen, setCardOpen] = useState(!!post.is_pinned);
+  const [cardOpen, setCardOpen] = useState(false);
+  const reduced = useReducedMotion();
   const [expanded, setExpanded] = useState(false);
   const [showAllReplies, setShowAllReplies] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
@@ -279,103 +270,109 @@ const ForumPostCard = memo(function ForumPostCard({
   const visibleReplies = showAllReplies ? replies : replies.slice(0, 2);
   const hiddenCount = replies.length - 2;
 
-  const replyCount = countReplies(post);
-  const unread = !cardOpen && replies.length && hasUnreadReplies(post.id, replies)
-    ? getUnreadReplyCount(post.id, replies, getReadTimestamps()[post.id])
-    : 0;
+  const replyCount = summary.replies.length;
+  const unread = !cardOpen && !reading && replyCount
+    ? getUnreadReplyCount(post.id, replies, getReadTimestamps()[post.id]) : 0;
+  const preview = summary.match || summary.latest;
+  const featured = spotlight && !cardOpen;
+  const toggle = () => {
+    lightImpact();
+    if (!cardOpen) markThreadRead(post.id);
+    setCardOpen(!cardOpen);
+  };
+  const open = () => onOpenThread(post);
+  const author = post.author_name || "Anonymous";
 
   return (
     <motion.article
       ref={ref}
-      initial={{ opacity: 0, y: 9 }}
+      initial={reduced ? false : { opacity: 0, y: 12 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: "96px" }}
-      transition={{ duration: 0.24, delay: Math.min(3, index) * 0.025 }}
+      transition={{ duration: .26, delay: Math.min(3, index) * .022 }}
       data-pinned={!!post.is_pinned}
       data-open={cardOpen}
-      className="forum-post-card relative border"
+      data-spotlight={featured}
+      data-compact={compact && !cardOpen}
+      aria-label={post.title || "Discussion"}
+      className="forum-post-card stand-post"
     >
-      <div className="relative p-4 sm:p-5">
-        {/* Header */}
-        <div className="flex items-start gap-3">
-          <UserProfileHoverCard name={post.author_name} meta={resolveMeta ? resolveMeta(post.user_id) : null} authorPostCounts={authorPostCounts} authorReplyCounts={authorReplyCounts}>
-            <UserAvatar name={post.author_name} src={resolveAvatar ? resolveAvatar(post.user_id, post.author_avatar) : post.author_avatar} />
-          </UserProfileHoverCard>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="min-w-0 truncate text-sm font-bold text-foreground">{post.author_name || "Anonymous"}</span>
-              <AuthorBadge name={post.author_name} authorPostCounts={authorPostCounts} />
-              {(post.author_role === 'moderator' || (user?.role === 'moderator' && user?.id && String(post.user_id) === String(user.id))) && (
-                <span className="inline-flex items-center gap-0.5 border border-violet-500/30 bg-violet-500/10 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-violet-400">
-                  <Shield className="h-2 w-2" /> Mod
-                </span>
-              )}
-              <AuthorMeta meta={resolveMeta ? resolveMeta(post.user_id) : null} />
-              <span className="text-[11px] text-slate-400 font-bold">•</span>
-              <span title={parseForumDate(post.created_date)?.toLocaleString("en-AU") || undefined} className="text-[11px] font-mono text-slate-300 font-bold tabular-nums">{timeAgo(post.created_date)}</span>
-              {isEdited && <span className="text-[11px] italic text-slate-400">(edited)</span>}
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5 mt-1">
-              {engagement.hot && !post.is_pinned && (
-                <span className="inline-flex items-center gap-1 text-xs font-bold text-orange-300"><Flame className="h-3 w-3" /> Hot</span>
-              )}
-              {post.is_pinned && (
-                <span className="inline-flex items-center gap-1 bg-primary/10 border border-primary/20 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-primary">
-                  <Pin className="h-2 w-2" /> Pinned
-                </span>
-              )}
-              <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider border border-border/30 bg-gradient-to-r ${meta.gradient}`}>
-                <MetaIcon className={`h-3 w-3 ${meta.accent}`} />
-                <span className={meta.accent}>{meta.label}</span>
-              </span>
-            </div>
-          </div>
-          <SaveButton post={post} />
+      {featured ? (
+        <div className="stand-pin">
+          <TopicArt post={post} />
+          <button type="button" onClick={open} className="stand-pin-link">
+            <span className="stand-pin-label"><Pin size={13} fill="currentColor" /> {topicLabel(post)}</span>
+            <span className="stand-pin-title">{(post.title || "Discussion").replace(/\s+([?!])/g, "$1")}</span>
+            <span className="stand-pin-foot"><MessageCircle size={13} /> {replyCount} {replyCount === 1 ? "reply" : "replies"}</span>
+          </button>
+          <button type="button" aria-label={`Quick view: ${post.title || "pinned post"}`} title="Quick view" className="stand-pin-more" onClick={toggle}>
+            <ChevronDown size={16} />
+          </button>
         </div>
+      ) : (
+        <div className="stand-post-core">
+          <header className="stand-byline">
+            <UserProfileHoverCard name={author} meta={resolveMeta?.(post.user_id)} authorPostCounts={authorPostCounts} authorReplyCounts={authorReplyCounts}>
+              <UserAvatar name={author} src={resolveAvatar?.(post.user_id, post.author_avatar) || post.author_avatar} />
+            </UserProfileHoverCard>
+            <div className="stand-id">
+              <div className="stand-author">
+                <strong>{author}</strong>
+                {(post.author_role === "moderator" || (isOwner && user?.role === "moderator")) && <span className="stand-mod"><Shield size={12} /> Mod</span>}
+                <AuthorBadge name={author} authorPostCounts={authorPostCounts} />
+                <AuthorMeta meta={resolveMeta?.(post.user_id)} />
+              </div>
+              <div className="stand-age">
+                <span className="stand-category" style={{ "--topic-hue": meta.hue }}><MetaIcon size={13} />{meta.label}</span>
+                <span title={parseForumDate(post.created_date)?.toLocaleString("en-AU") || undefined}>{timeAgo(post.created_date)}</span>
+                {isEdited && <span className="stand-edited">Edited</span>}
+                {post.is_pinned ? <Pin size={13} aria-label="Pinned" /> : engagement.hot && <Flame size={14} aria-label="Popular" />}
+              </div>
+            </div>
+            <SaveButton post={post} />
+          </header>
 
-        {/* Title + compact stats row — always visible, expands the card. A
-            real <button> (not a click-catching div): keyboard and switch
-            users previously could not open, read, or reply to ANY thread. */}
-        <button
-          type="button"
-          aria-expanded={cardOpen}
-          className="community-post-toggle mt-3 w-full cursor-pointer select-none text-left"
-          onClick={() => { lightImpact(); if (!cardOpen) markThreadRead(post.id); setCardOpen(!cardOpen); }}
-        >
-          <div className="flex items-start gap-2">
-            <h3 className="flex-1 text-lg font-bold leading-snug text-foreground break-words hover:text-accent">
-              {post.title || "Discussion Thread"}
-            </h3>
-            <motion.div
-              animate={{ rotate: cardOpen ? 180 : 0 }}
-              transition={{ duration: 0.2 }}
-              className="mt-1 shrink-0 text-muted-foreground"
-            >
-              <ChevronDown className="h-4 w-4" />
-            </motion.div>
-          </div>
-          {!cardOpen && post.media_url && (
-            <span className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-accent">
-              <Eye className="h-3.5 w-3.5" /> View attachment
-            </span>
-          )}
-          {!cardOpen && post.body && (
-            <span className="mt-1 block line-clamp-2 break-words text-sm leading-relaxed text-slate-300">
-              {post.body}
-            </span>
-          )}
-        </button>
-        {!cardOpen && (
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/10 pt-1 text-xs font-medium text-slate-300">
-            <button type="button" className="inline-flex min-h-11 items-center gap-1.5 font-bold text-accent" onClick={() => onOpenThread(post)}>
-              <MessageCircle className="h-4 w-4" />
-              {replyCount === 0 ? "Be first to reply" : replyCount + (replyCount === 1 ? " reply" : " replies")}
-              {unread > 0 && <span className="text-orange-300"> · {unread} new</span>}
+          <h3 className="stand-title">
+            <button type="button" onClick={open}>
+              <span>{post.title || "Discussion Thread"}</span>
+              <ChevronRight size={20} aria-hidden="true" />
             </button>
-            {engagement.likes > 0 && <span className="inline-flex items-center gap-1.5"><Heart className="h-3.5 w-3.5" /> {engagement.likes}</span>}
-            <span className="ml-auto inline-flex items-center gap-1.5"><Eye className="h-3.5 w-3.5" /> {engagement.views}</span>
-          </div>
-        )}
+          </h3>
+          {!cardOpen && (
+            <>
+              {post.body && !compact && (
+                <button type="button" className="stand-preview" onClick={open}>{excerpt(post.body)}</button>
+              )}
+              {post.media_url && !compact && <ForumMedia url={post.media_url} type={post.media_type} />}
+              {preview && (summary.match || !compact) && (
+                <button type="button" className="stand-recent" onClick={() => onOpenThread(post, preview.id)}>
+                  <Reply size={15} aria-hidden="true" />
+                  <span className="stand-recent-label">{summary.match ? "Matching reply" : "Latest reply"}</span>
+                  <span className="stand-recent-text">
+                    <strong>{preview.author_name || "Anonymous"}</strong>
+                    {excerpt(preview.body) || (preview.media_url ? "Shared an attachment" : "Replied")}
+                  </span>
+                  <span className="stand-recent-date">{timeAgo(preview.created_date)}</span>
+                </button>
+              )}
+              <div className="stand-actions">
+                <button type="button" className="stand-conversation" onClick={open}>
+                  <MessageCircle size={17} />
+                  {replyCount === 0 ? "Be first to reply" : replyCount + (replyCount === 1 ? " reply" : " replies")}
+                  {unread > 0 && unread < replyCount && <span className="stand-unread">{unread} new</span>}
+                </button>
+                {engagement.likes > 0 && <span className="stand-likes"><Heart size={15} /> {engagement.likes}</span>}
+                <span aria-label={`${engagement.views} views`}><Eye size={16} /> {engagement.views}</span>
+                <button type="button" className="stand-quick" aria-expanded="false" onClick={toggle}>Quick view <ChevronDown size={16} /></button>
+              </div>
+            </>
+          )}
+          {cardOpen && <button type="button" onClick={toggle} className="stand-collapse" aria-expanded="true">
+            <ChevronUp size={16} /> Collapse
+          </button>}
+        </div>
+      )}
+      <div className="stand-open">
         {/* Expandable content — body, engagement, replies */}
         <AnimatePresence>
           {cardOpen && (
@@ -699,7 +696,21 @@ export default function Forum() {
 
   const [topicsOpen, setTopicsOpen] = useState(false);
   const [fanTool, setFanTool] = useState("tips");
-  const [sortBy, setSortBy] = useState("latest");
+  const [sortBy, setSortBy] = useState("active");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [compact, setCompact] = useState(() => {
+    try { return localStorage.getItem(DENSITY_KEY) === "true"; } catch { return false; }
+  });
+  const [mutePins, setMutePins] = useState(false);
+  const toggleCompact = () => {
+    selectionChanged();
+    try { localStorage.setItem(DENSITY_KEY, String(!compact)); } catch { /* tab only */ }
+    setCompact(!compact);
+  };
+  const openSearch = useCallback(() => {
+    setSearchOpen(true);
+    requestAnimationFrame(() => document.getElementById("forum-search-input")?.focus());
+  }, []);
   // A fan can leave tipping before a request fails. Keep its existing
   // reconnect listener alive after first visit and restore pending tips on
   // forum launch, without fetching the whole competition for every reader.
@@ -767,11 +778,11 @@ export default function Forum() {
       if (tag === "INPUT" || tag === "TEXTAREA" || document.activeElement?.isContentEditable) return;
       e.preventDefault();
       if (view === "tools") setView("feed");
-      requestAnimationFrame(() => document.getElementById("forum-search-input")?.focus());
+      openSearch();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [view]);
+  }, [openSearch, view]);
 
   // Re-sync saved post IDs when localStorage changes (e.g. from SaveButton)
   useEffect(() => {
@@ -831,6 +842,7 @@ export default function Forum() {
   // from inside the modal cleared your textarea and then never appeared, the
   // 30s poll never updated the open thread, and deleting it left a ghost.
   const [threadModalId, setThreadModalId] = useState(null);
+  const [jumpReplyId, setJumpReplyId] = useState(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
 
@@ -934,7 +946,7 @@ export default function Forum() {
         setDraftRecovered(false);
         setSelectedCategory("All");
         setSearchQuery("");
-        setSortBy("latest");
+        setSortBy("active");
         setUserFilter("all");
         setView("feed");
         try { localStorage.removeItem(DRAFT_STORAGE_KEY); } catch {}
@@ -976,7 +988,7 @@ export default function Forum() {
     }
   };
 
-  const getReplyDraft = useCallback((postId) => replyDrafts[postId] || emptyReply, [replyDrafts]);
+  const getReplyDraft = useCallback((postId) => replyDraftsRef.current[postId] || emptyReply, []);
   const updateReplyDraft = useCallback((postId, updates) => {
     setReplyDrafts((c) => ({ ...c, [postId]: { ...emptyReply, ...c[postId], ...updates } }));
   }, []);
@@ -1060,7 +1072,7 @@ export default function Forum() {
       setSelectedCategory("All");
       setUserFilter("all");
       setTopicsOpen(false);
-      setSortBy("latest");
+      setSortBy("active");
       scrollToForum();
     }
     if (compose) openDiscussionComposer();
@@ -1077,9 +1089,10 @@ export default function Forum() {
     setActiveReplyId((curr) => (curr === postId ? null : postId));
   }, [isAuthenticated]);
 
-  const handleOpenThread = useCallback((p) => {
+  const handleOpenThread = useCallback((p, replyId = null) => {
     if (!p?.id) return;
     lightImpact();
+    setJumpReplyId(replyId);
     setThreadModalId(p.id);
     markThreadRead(p.id);
   }, []);
@@ -1092,6 +1105,12 @@ export default function Forum() {
   }, [openDiscussionComposer, editTarget, draft]);
 
   const allThreads = useMemo(() => buildForumThreads(posts), [posts]);
+  const summaries = useMemo(() => {
+    const needle = deferredSearchQuery.trim().toLowerCase();
+    return new Map(allThreads.map(thread => [
+      thread.id, discussionSummary(thread, needle, parseForumDate),
+    ]));
+  }, [allThreads, deferredSearchQuery]);
 
   // Mentionable people for @autocomplete — every participant currently in the
   // forum, plus the logged-in member. Used as a client-side fallback so mentions
@@ -1118,6 +1137,7 @@ export default function Forum() {
     activeReplyId,
     onToggleReply: handleToggleReply,
     onUpdateReply: updateReplyDraft,
+    getReplyDraft,
     onReply: handleReply,
     onDelete: handleDelete,
     timeAgo,
@@ -1132,6 +1152,7 @@ export default function Forum() {
     activeReplyId,
     handleToggleReply,
     updateReplyDraft,
+    getReplyDraft,
     handleReply,
     handleDelete,
     avatarFor,
@@ -1157,6 +1178,7 @@ export default function Forum() {
     const containsId = (replies) => (replies || []).some((r) => r.id === threadParam || containsId(r.replies));
     const target = threads.find((t) => t.id === threadParam) || threads.find((t) => containsId(t.replies));
     if (target) {
+      setJumpReplyId(null);
       setThreadModalId(target.id);
       markThreadRead(target.id);
       const next = new URLSearchParams(searchParams);
@@ -1172,12 +1194,12 @@ export default function Forum() {
     allThreads.forEach(t => {
       const name = t.author_name;
       if (name) postCounts[name] = (postCounts[name] || 0) + 1;
-      (t.replies || []).forEach(r => {
+      summaries.get(t.id).replies.forEach(r => {
         if (r.author_name) replyCounts[r.author_name] = (replyCounts[r.author_name] || 0) + 1;
       });
     });
     return { authorPostCounts: postCounts, authorReplyCounts: replyCounts };
-  }, [allThreads]);
+  }, [allThreads, summaries]);
 
   // Category counts
   const categoryCounts = useMemo(() => {
@@ -1193,12 +1215,15 @@ export default function Forum() {
 
   // Filter + Sort
   const filteredThreads = useMemo(() => {
-    const normalizedSearch = deferredSearchQuery.trim().toLowerCase();
+
     let result = allThreads
       .filter((p) => view !== "saved" || savedPostIds.includes(p.id))
       .filter((p) => selectedCategory === "All" || p.category === selectedCategory)
       .filter((p) => userFilter !== "unanswered" || !p.replies?.length)
-      .filter((p) => matchesDiscussion(p, normalizedSearch));
+      .filter((p) => {
+        const { rootMatches, match } = summaries.get(p.id);
+        return rootMatches || match;
+      });
 
     if (isAuthenticated && user) {
       if (userFilter === "my_threads") {
@@ -1226,18 +1251,29 @@ export default function Forum() {
       }
     }
 
-    if (sortBy === "hot") {
+    if (sortBy === "active") {
+      result.sort((a, b) => summaries.get(b.id).activity - summaries.get(a.id).activity);
+    } else if (sortBy === "busy") {
+      result.sort((a, b) => summaries.get(b.id).replies.length - summaries.get(a.id).replies.length);
+    } else if (sortBy === "hot") {
       result = [...result].sort((a, b) => getEngagement(b).likes - getEngagement(a).likes);
     } else if (sortBy === "top") {
       result = [...result].sort((a, b) => getEngagement(b).views - getEngagement(a).views);
     }
-    // Pinned threads always float to the top (stable within sort order)
-    return [...result].sort((a, b) => (b.is_pinned === true) - (a.is_pinned === true));
-  }, [allThreads, selectedCategory, deferredSearchQuery, sortBy, isAuthenticated, user, userFilter, view, savedPostIds]);
+    // Spotlight the pins on arrival, but let an explicit search or ordering win.
+    if (view === "feed" && !deferredSearchQuery && selectedCategory === "All" && sortBy === "active" && userFilter === "all") {
+      result.sort((a, b) => Number(!!b.is_pinned) - Number(!!a.is_pinned));
+    }
+    return result;
+  }, [allThreads, selectedCategory, summaries, deferredSearchQuery, sortBy, isAuthenticated, user, userFilter, view, savedPostIds]);
+
+  const filtering = !!(selectedCategory !== "All" || searchQuery || sortBy !== "active" || userFilter !== "all");
+  const pinCount = filtering || deferredSearchQuery || view !== "feed" ? 0 : filteredThreads.filter(post => post.is_pinned).length;
+  const pinnedOffset = mutePins && pinCount < filteredThreads.length ? pinCount : 0;
 
   const threadsToRender = useMemo(() => {
-    return filteredThreads.slice(0, visibleCount);
-  }, [filteredThreads, visibleCount]);
+    return filteredThreads.slice(pinnedOffset, pinnedOffset + visibleCount);
+  }, [filteredThreads, visibleCount, pinnedOffset]);
 
   const totalReplies = useMemo(() => allThreads.reduce((sum, thread) => sum + countReplies(thread), 0), [allThreads]);
   const uniqueMembers = useMemo(() => new Set(posts.map((post) => post.user_id || post.author_name).filter(Boolean)).size, [posts]);
@@ -1250,7 +1286,8 @@ export default function Forum() {
   const clearAllFilters = () => {
     setSelectedCategory("All");
     setSearchQuery("");
-    setSortBy("latest");
+    setSearchOpen(false);
+    setSortBy("active");
     setUserFilter("all");
     setTopicsOpen(false);
   };
@@ -1261,6 +1298,7 @@ export default function Forum() {
   const searchSeats = (query) => {
     switchView("feed");
     setSearchQuery(query);
+    setSearchOpen(true);
     scrollToForum();
   };
 
@@ -1278,68 +1316,21 @@ export default function Forum() {
   };
 
   return (
-    <main className="forum-mobile-shell relative min-h-dvh text-foreground">
-      {/* ━━━ HERO SECTION ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      <section className="forum-mobile-hero relative overflow-hidden border-b border-border/50">
-        <div className="relative z-10 mx-auto max-w-6xl px-3 pb-4 pt-[calc(6.5rem+env(safe-area-inset-top,0px))] sm:px-5 sm:pb-6 sm:pt-[calc(8rem+env(safe-area-inset-top,0px))] md:px-8 md:pt-[calc(8.5rem+env(safe-area-inset-top,0px))] md:pb-7">
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-            <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
-              <p className="community-kicker"><Sparkles className="h-4 w-4" /> Las Vegas · Fan community</p>
-              {/* One line on phones — at two stacked lines plus the intro
-                  paragraph, the first real post sat 2–3 screens down. */}
-              <h1 className="font-display text-4xl sm:text-6xl uppercase tracking-tight leading-[0.92]">
-                <span className="text-foreground">Footy Fan </span>
-                <span className="text-accent">Forum</span>
-              </h1>
-              <p className="mt-3 hidden max-w-md text-sm leading-6 text-muted-foreground sm:mt-4 sm:block sm:leading-relaxed">
-                Find fans in your section, compare travel plans and make your match tips.
-              </p>
-            </motion.div>
-
-            {/* Stats Bar */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.15, duration: 0.5 }}
-              className="community-stats hidden w-full grid-cols-3 border border-border/40 bg-card/20 cmd-glass divide-x divide-border/30 sm:grid lg:w-auto"
-            >
-              {[
-                { icon: MessageSquare, value: allThreads.length, label: "Threads" },
-                { icon: MessageCircle, value: totalReplies, label: "Replies" },
-                { icon: Users, value: uniqueMembers, label: "Members" },
-              ].map(({ icon: SIcon, value, label }) => (
-                <div key={label} className="flex min-w-0 items-center gap-2 px-2 py-3 sm:gap-3 sm:px-4 md:px-5">
-                  <div className="shrink-0 p-1.5 bg-muted/20 border border-border/30">
-                    <SIcon className="h-3.5 w-3.5 text-primary/70" />
-                  </div>
-                  <div>
-                    <p className="font-display text-xl tabular-nums text-foreground leading-none">
-                      {isLoadingPosts ? <span className="text-muted-foreground">—</span> : <AnimatedNumber value={value} />}
-                    </p>
-                    <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-muted-foreground">{label}</p>
-                  </div>
-                </div>
-              ))}
-            </motion.div>
-            {/* Phones get the same numbers as one quiet line instead of a
-                three-cell bordered grid (~110px saved). While loading, show
-                nothing rather than animating 0 THREADS · 0 MEMBERS — a brand
-                new visitor's first impression shouldn't be a dead forum. */}
-            {!isLoadingPosts && (
-              <p className="text-sm font-medium text-slate-300 sm:hidden">
-                {allThreads.length} threads · {totalReplies} replies · {uniqueMembers} members
-              </p>
-            )}
-          </div>
+    <main className="forum-mobile-shell relative min-h-dvh pt-[calc(6.5rem+env(safe-area-inset-top,0px))] text-foreground">
+      <section className="forum-mobile-hero stand-hero" aria-labelledby="stand-title">
+        <ForumMasthead />
+        <div className="stand-heading">
+          <p className="stand-location"><span>★ ★ ★</span> Las Vegas</p>
+          <h1 id="stand-title" className="font-display"><span>Fan</span> <b>Forum</b></h1>
+          <p className="hidden max-w-md text-sm lg:block stand-lead">Talk footy, plan meetups and find fans in your section.</p>
+          <p className="stand-stats">
+            {!isLoadingPosts && !feedError && <><strong>{allThreads.length}</strong> threads · <strong>{totalReplies}</strong> replies · <strong>{uniqueMembers}</strong> members</>}
+          </p>
         </div>
       </section>
-
-      {/* ━━━ MAIN CONTENT ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-      <div className="forum-mobile-content mx-auto max-w-6xl px-2 pb-[calc(9rem+var(--safe-bottom))] pt-4 sm:px-5 sm:py-6 md:px-8 md:py-8">
-
-        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,_1fr)_340px]">
-          {/* ━━━ LEFT: Feed ━━━ */}
-          <div id="forum-mobile-tabs" className="scroll-mt-[calc(5.5rem+var(--safe-top))] min-w-0 space-y-4">
+      <div className="forum-mobile-content stand-layout mx-auto pb-[calc(9rem+var(--safe-bottom))]">
+        <div className="stand-columns">
+          <div id="forum-mobile-tabs" className="stand-primary scroll-mt-[calc(4.5rem+var(--safe-top))] min-w-0">
 
             {/* Draft Recovered Banner */}
             <AnimatePresence>
@@ -1360,11 +1351,17 @@ export default function Forum() {
               )}
             </AnimatePresence>
 
-            <div className="community-nav">
+            <div className="community-nav stand-nav">
               <CommunityTabs options={views} value={view} onChange={switchView} label="Forum view" savedCount={savedCount} />
+              {view !== "tools" && <button type="button" className="stand-density"
+                title={compact ? "Show full previews" : "Use compact feed"} aria-pressed={compact}
+                aria-label="Compact feed" onClick={toggleCompact}>
+                {compact ? <LayoutList size={19} /> : <Rows3 size={19} />}
+                <span>{compact ? "Full previews" : "Compact"}</span>
+              </button>}
             </div>
 
-            <div hidden={view !== "tools"} className="space-y-4">
+            <div hidden={view !== "tools"} className="stand-tools space-y-4">
                 <CommunityTabs options={tools} value={fanTool} onChange={setFanTool} label="Fan tools" />
                 {(tipsMounted || showingTips) && (
                   <div hidden={!showingTips}>
@@ -1409,8 +1406,8 @@ export default function Forum() {
                 {view === "tools" && <div className="space-y-4 lg:hidden">
                   <FanRankCard />
                   <DailyMissions />
-                  <TopContributors allThreads={allThreads} />
-                  <OnlineUsersWidget threads={allThreads} />
+                  <TopContributors allThreads={allThreads} resolveAvatar={avatarFor} resolveMeta={forumMetaFor} />
+                  <OnlineUsersWidget threads={allThreads} resolveAvatar={avatarFor} resolveMeta={forumMetaFor} />
                   <a
                     href="https://www.facebook.com/groups/663237792349090"
                     target="_blank"
@@ -1428,109 +1425,83 @@ export default function Forum() {
                 </div>}
             </div>
 
-            {view !== "tools" && <div className="space-y-4">
-              {/* Start-a-discussion prompt. Many members are older and not
-                  confident with tech; the forum went unused because it wasn't
-                  obvious how to post. This sits above the search bar so it is
-                  never under the fold on a phone, and carries no breakpoint
-                  class — it is for everyone. */}
-              <motion.button
-                type="button"
-                onClick={openDiscussionComposer}
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.05 }}
-                className="forum-start-prompt group flex w-full items-center gap-3 border p-3 text-left transition-colors sm:p-4"
-              >
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-lg shadow-primary/30">
-                  <Pencil className="h-5 w-5" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-base font-bold text-foreground sm:text-lg">Start a new discussion</span>
-                  <span className="mt-0.5 block text-sm text-muted-foreground">Ask the other fans a question, or share something about the trip.</span>
-                </span>
-                <ArrowRight className="hidden h-5 w-5 shrink-0 text-primary sm:block transition-transform group-hover:translate-x-1" />
-              </motion.button>
-
-              {/* Search + Filter Bar */}
-              <motion.div
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.1 }}
-                className="community-search border border-border/60 cmd-glass"
-              >
-                <div className="space-y-3 p-3 sm:p-4">
-                  {/* Search + Sort row */}
-                  <div className="flex flex-col gap-3 sm:flex-row">
-                    <div className="relative flex-1">
-                      <Search className="absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-                      <Input
-                        id="forum-search-input"
-                        aria-label="Search discussions and replies"
-                        aria-keyshortcuts="/"
-                        placeholder={view === "saved" ? "Search saved posts" : "Search discussions"}
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        className="h-11 rounded-none border-border/50 bg-background/60 pl-10 pr-11 text-sm"
-                      />
-                      {searchQuery && (
-                        <button type="button" onClick={() => setSearchQuery("")} aria-label="Clear search" className="absolute right-0 top-1/2 flex h-11 w-11 items-center justify-center -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors">
-                          <X className="h-4 w-4" />
-                        </button>
-                      )}
-                    </div>
-                    <SortTabs active={sortBy} onChange={setSortBy} />
-
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      className="community-topics"
-                      aria-expanded={topicsOpen}
-                      aria-controls="forum-topics"
-                      onClick={() => { selectionChanged(); setTopicsOpen((open) => !open); }}
-                    >
-                      <SlidersHorizontal className="h-4 w-4 text-accent" />
-                      {getCategoryMeta(selectedCategory).label}
-                      <ChevronDown className="h-4 w-4" />
-                    </button>
-                    <select
-                      aria-label="Filter discussions"
-                      className="h-11 flex-[1_1_8.5rem] rounded-lg border border-white/15 bg-background/60 px-3 text-sm"
-                      value={userFilter}
-                      onChange={(e) => { selectionChanged(); setUserFilter(e.target.value); }}
-                    >
-                      {filters.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-                    </select>
-                  </div>
-                  <div id="forum-topics" hidden={!topicsOpen}>
-                    <div className="forum-filter-rail gap-2">
-                      {categories.map((cat) => (
-                        <CategoryPill
-                          key={cat.value}
-                          value={cat.value}
-                          isActive={selectedCategory === cat.value}
-                          onClick={() => { selectionChanged(); setSelectedCategory(cat.value); setTopicsOpen(false); }}
-                          count={categoryCounts[cat.value] || 0}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                  {(selectedCategory !== "All" || searchQuery || sortBy !== "latest" || userFilter !== "all") && (
-                    <div className="flex items-center justify-between gap-3 border-t border-white/10">
-                      <p role="status" className="text-sm text-muted-foreground">
-                        {filteredThreads.length} {filteredThreads.length === 1 ? "discussion" : "discussions"}
-                      </p>
-                      <button type="button" onClick={clearAllFilters} className="min-h-11 text-sm font-semibold text-accent">
-                        Clear filters
-                      </button>
-                    </div>
-                  )}
+            {view !== "tools" && <div className="stand-feed">
+              <div className="stand-actions-row">
+                <motion.button type="button" onClick={openDiscussionComposer}
+                  className="forum-start-prompt w-full" whileTap={{ scale: .98 }}>
+                  <Pencil size={17} />
+                  <span>{editTarget ? "Continue editing" : draft.title || draft.body || draft.media_url ? "Continue your draft" : "Start a new discussion"}</span>
+                  <span className="sr-only">Ask the other fans a question, or share something about the trip.</span>
+                </motion.button>
+                <button type="button" className="stand-open-search" aria-label="Search discussions" aria-controls="stand-search"
+                  aria-expanded={searchOpen || !!searchQuery}
+                  onClick={() => {
+                    selectionChanged();
+                    if (searchOpen || searchQuery) { setSearchQuery(""); setSearchOpen(false); }
+                    else openSearch();
+                  }}>
+                  {searchOpen || searchQuery ? <X size={19} /> : <Search size={19} />}
+                </button>
+                <div id="stand-search" className="stand-search" data-visible={searchOpen || !!searchQuery}>
+                  <Search size={18} />
+                  <input id="forum-search-input" type="text" inputMode="search" aria-label="Search discussions and replies"
+                    aria-keyshortcuts="/" placeholder={view === "saved" ? "Search saved posts" : "Search discussions & replies"}
+                    value={searchQuery} onChange={e => setSearchQuery(e.target.value)} onKeyDown={e => {
+                      if (e.key === "Escape") {
+                        setSearchQuery(""); setSearchOpen(false);
+                        document.querySelector(".stand-open-search")?.focus();
+                      }
+                    }} />
+                  {searchQuery ? <button type="button" aria-label="Clear search" onClick={() => { setSearchQuery(""); openSearch(); }}><X size={17} /></button>
+                    : <kbd>/</kbd>}
                 </div>
-              </motion.div>
-
-              {/* Seating Planner & Score Predictor for MatchDay category on Desktop Only */}
+                <button type="button" className="stand-filter" aria-label="Filters and sorting"
+                  aria-expanded={topicsOpen} aria-controls="forum-topics" data-active={filtering}
+                  onClick={() => { selectionChanged(); setTopicsOpen(open => !open); }}>
+                  <SlidersHorizontal size={17} /> <span>Filters</span>
+                </button>
+              </div>
+              {topicsOpen && (
+                <section className="stand-drawer" id="forum-topics" aria-label="Discussion filters"
+                  onKeyDown={e => { if (e.key === "Escape") { setTopicsOpen(false); document.querySelector(".stand-filter")?.focus(); } }}>
+                  <fieldset className="stand-options">
+                    <legend>Topic</legend>
+                    <div className="forum-filter-rail">
+                      {categories.map(({value}) => {
+                        const { icon: Icon, label } = getCategoryMeta(value);
+                        return <button type="button" key={value} aria-pressed={selectedCategory === value}
+                          onClick={() => { selectionChanged(); setSelectedCategory(value); }}>
+                          <Icon size={16} />{label} <span>{categoryCounts[value] || 0}</span>
+                        </button>;
+                      })}
+                    </div>
+                  </fieldset>
+                  <SortTabs active={sortBy} onChange={setSortBy} />
+                  <fieldset className="stand-options">
+                    <legend>Show</legend>
+                    <div>{filters.map(([id, label]) => (
+                      <button type="button" key={id} aria-pressed={id === userFilter}
+                        onClick={() => { selectionChanged(); setUserFilter(id); }}>{id === userFilter && <Check size={15} />}{label}</button>
+                    ))}</div>
+                  </fieldset>
+                  <footer>
+                    <button type="button" onClick={clearAllFilters}>Clear filters</button>
+                    <button type="button" onClick={() => { setTopicsOpen(false); selectionChanged(); document.querySelector(".stand-filter")?.focus({ preventScroll:true }); scrollToForum(); }}>
+                      Show {filteredThreads.length} {filteredThreads.length === 1 ? "discussion" : "discussions"} <ArrowRight size={15} />
+                    </button>
+                  </footer>
+                </section>
+              )}
+              {filtering && !topicsOpen && (
+                <div className="stand-filter-result" role="status">
+                  <span>{filteredThreads.length} {filteredThreads.length === 1 ? "discussion" : "discussions"}
+                    {selectedCategory !== "All" && " · " + getCategoryMeta(selectedCategory).label}
+                    {userFilter !== "all" && " · " + filters.find(([key]) => key === userFilter)?.[1]}
+                    {sortBy !== "active" && " · " + SORT_OPTIONS.find(item => item.id === sortBy)?.label}
+                  </span>
+                  <button type="button" onClick={clearAllFilters}>Clear filters <X size={14} /></button>
+                </div>
+              )}
               <AnimatePresence>
                 {/* Jersey Swap category → the structured board. Threads stay
                     the negotiation space; the board is where listings and
@@ -1560,7 +1531,7 @@ export default function Forum() {
               </AnimatePresence>
 
               {/* Thread Feed */}
-              <div className="community-feed space-y-4">
+              <div className="community-feed stand-list" data-single={pinCount === 1}>
                 {/* Loading skeletons while threads load */}
                 {isLoadingPosts && threadsToRender.length === 0 && [1, 2, 3, 4].map((i) => (
                   <div key={i} className="border border-border/40 bg-card/20 p-5">
@@ -1574,6 +1545,14 @@ export default function Forum() {
                     </div>
                   </div>
                 ))}
+                {pinCount > 0 && pinCount < filteredThreads.length && (
+                  <div className="stand-pin-switch">
+                    <button type="button" aria-expanded={!mutePins} onClick={() => { setMutePins(!mutePins); selectionChanged(); }}>
+                      <Megaphone size={15} /> {mutePins ? `Show ${pinCount} pinned` : "Pinned discussions"}
+                      {mutePins ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+                    </button>
+                  </div>
+                )}
                 {threadsToRender.map((post, index) => {
                   const isActiveThread = activeReplyId && (activeReplyId === post.id || containsActiveReply(post, activeReplyId));
                   const activeReplyDraft = isActiveThread ? (replyDrafts[activeReplyId] || emptyReply) : emptyReply;
@@ -1583,8 +1562,15 @@ export default function Forum() {
                     {/* The "in-feed" ad now actually sits in the feed (it used
                         to render as a leaderboard ABOVE the first post). */}
                     {index === 3 && <AdSlot position="in-feed" size="leaderboard" className="w-full" />}
+                    {index === pinCount - pinnedOffset && (
+                      <h2 className="stand-feed-label">
+                        <span>{view === "saved" ? "Saved discussions" : searchQuery ? "Search results" : SORT_OPTIONS.find(option => option.id === sortBy)?.label}</span>
+                        <span>{filteredThreads.length - pinCount}</span>
+                      </h2>
+                    )}
                     <ForumPostCard
-                      post={post} index={index}
+                      post={post} index={index} summary={summaries.get(post.id)} compact={compact} reading={threadModalId === post.id}
+                      spotlight={!!(pinCount && post.is_pinned)}
                       isAuthenticated={isAuthenticated} user={user} isModerator={isModerator}
                       appReady={appParams.hasBase44Config} isSubmitting={createMutation.isPending || updateMutation.isPending}
                       replyOpen={activeReplyId === post.id}
@@ -1607,14 +1593,14 @@ export default function Forum() {
                   );
                 })}
 
-                {filteredThreads.length > visibleCount && (
+                {filteredThreads.length > visibleCount + pinnedOffset && (
                   <div className="flex justify-center pt-4">
                     <Button
                       type="button"
                       onClick={() => setVisibleCount((prev) => prev + 15)}
                       className="border border-primary px-8 py-3.5 text-xs font-bold uppercase tracking-[0.25em] text-foreground bg-primary/5 hover:bg-primary hover:text-primary-foreground hover:shadow-[0_0_20px_rgba(249,115,22,0.35)] transition-all duration-300 rounded-none relative overflow-hidden"
                     >
-                      Load More ({filteredThreads.length - visibleCount} remaining)
+                      Load More ({filteredThreads.length - visibleCount - pinnedOffset} remaining)
                     </Button>
                   </div>
                 )}
@@ -1652,17 +1638,18 @@ export default function Forum() {
 
           {/* ━━━ RIGHT: Sidebar ━━━ */}
           <div id="forum-compose-sidebar" className="hidden lg:block scroll-mt-28 lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto cmd-scrollbar">
-            <button
+            {view === "tools" && <button
               type="button"
               onClick={openDiscussionComposer}
-              className="mb-3 hidden h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary text-sm font-bold text-primary-foreground transition-colors hover:bg-primary/90 lg:inline-flex"
+              className="stand-post-shortcut hidden lg:inline-flex"
             >
               <MessageSquare className="h-4 w-4" />
               New Discussion
-            </button>
-            <LiveActivityTicker threads={allThreads} />
+            </button>}
+            <LiveActivityTicker threads={allThreads} onOpenThread={handleOpenThread} />
             <Suspense fallback={<div className="h-96 bg-card/10 animate-pulse border border-border/10" />}>
               <ComposeSidebar
+                resolveAvatar={avatarFor} resolveMeta={forumMetaFor} profile={forumMetaFor(user?.id)} draftStorageKey={DRAFT_STORAGE_KEY}
                 editTarget={editTarget}
                 onCancelEdit={() => { setEditTarget(null); setDraft(previousDraft.current); }}
                 draft={draft} setDraft={setDraft}
@@ -1697,6 +1684,8 @@ export default function Forum() {
         {threadModalPost && (
           <Suspense fallback={null}>
             <ThreadDetailModal
+              key={threadModalPost.id}
+              jumpReplyId={jumpReplyId}
               post={threadModalPost}
               onClose={() => {
                 // Stamp on close too, so replies that arrived while the
@@ -1755,7 +1744,7 @@ export default function Forum() {
                   ? { top: `${composeViewport.top}px`, bottom: "auto", height: `${composeViewport.height}px`, maxHeight: `${composeViewport.height}px` }
                   : {}),
               }}
-              className="ios-sheet ios-scroll fixed inset-x-0 bottom-0 z-[200] max-h-[88dvh] overflow-y-auto border-t border-border bg-card pb-[calc(1.25rem+var(--safe-bottom))] cmd-scrollbar lg:hidden"
+              className="stand-compose-sheet ios-sheet ios-scroll fixed inset-x-0 bottom-0 z-[200] max-h-[88dvh] overflow-y-auto border-t border-border bg-card pb-[calc(1.25rem+var(--safe-bottom))] cmd-scrollbar lg:hidden"
               role="dialog"
               aria-modal="true"
               aria-labelledby="forum-mobile-compose-title"
@@ -1796,37 +1785,12 @@ export default function Forum() {
                   )}
                 </AnimatePresence>
 
-                {!isAuthenticated ? (
-                  <div className="space-y-3 border border-border/30 bg-muted/[0.04] p-4">
-                    <p className="text-sm leading-relaxed text-slate-200">
-                      Sign in to start a discussion. Accounts help us keep the forum safe and reduce spam.
-                    </p>
-                    <Button asChild size="mobile" className="w-full rounded-none bg-primary text-[10px] font-bold uppercase tracking-[0.2em]">
-                      <Link to="/login?next=%2Fforum">Sign in to post</Link>
-                    </Button>
-                  </div>
-                ) : (
-                <form onSubmit={handlePost} className="space-y-3">
-                    <div className="flex items-center gap-2 border border-border/30 bg-muted/[0.04] px-3 py-2">
-                      <UserAvatar name={user?.full_name || user?.email} size="sm" showStatus src={user?.avatar_url} />
-                      <span className="text-xs font-bold text-foreground">{user?.full_name || user?.email}</span>
-                    </div>
-                  <Select value={draft.category} onValueChange={(v) => setDraft({ ...draft, category: v })}>
-                    <SelectTrigger aria-label="Category" className="h-11 rounded-none border-border bg-background text-left text-sm"><SelectValue /></SelectTrigger>
-                    <SelectContent>{categories.filter((c) => c.value !== "All").map((c) => <SelectItem key={c.value} value={c.value}>{getCategoryMeta(c.value).label}</SelectItem>)}</SelectContent>
-                  </Select>
-                  <label htmlFor="mobile-compose-title" className="sr-only">Topic title</label>
-                  <Input id="mobile-compose-title" required placeholder="Topic title" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} className="h-11 rounded-none border-border bg-background text-sm" />
-                  <MentionTextarea aria-label="Discussion message" required people={mentionPeople} placeholder="What's on your mind? Use @ to mention" value={draft.body} onChange={(val) => setDraft({ ...draft, body: val })} className="min-h-24 rounded-none border-border bg-background text-sm leading-relaxed resize-none" />
-                  <MediaAttach value={draft.media_url} onChange={(url) => setDraft({ ...draft, media_url: url })} />
-                  <Button type="submit" disabled={!appParams.hasBase44Config || !draft.title || !draft.body || createMutation.isPending || updateMutation.isPending} size="mobile" className="w-full rounded-none bg-primary text-[10px] font-bold uppercase tracking-[0.2em] hover:bg-primary/90">
-                    <Send className="mr-2 h-3 w-3" />
-                    {editTarget
-                      ? updateMutation.isPending ? "Saving..." : "Save Changes"
-                      : createMutation.isPending ? "Posting..." : "Post to Community"}
-                  </Button>
-                </form>
-                )}
+                <Suspense fallback={<p role="status">Opening the composer…</p>}>
+                  <DiscussionForm mobile draft={draft} setDraft={setDraft} isAuthenticated={isAuthenticated} user={user}
+                    editTarget={editTarget} people={mentionPeople} onSubmit={handlePost}
+                    profile={forumMetaFor(user?.id)} draftStorageKey={DRAFT_STORAGE_KEY}
+                    isPending={createMutation.isPending || updateMutation.isPending} />
+                </Suspense>
               </div>
             </motion.div>
           </>

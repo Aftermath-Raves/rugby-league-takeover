@@ -54,7 +54,8 @@ const commands = [
   ["Countdown", "Timer settings", Timer, "/admin/settings?section=countdown"],
   ["Brand & hero", "Logo, title & buttons", Settings, "/admin/settings?section=hero"],
   ["Section text", "News, travel & merchandise", FileText, "/admin/settings?section=sections"],
-  ["About & registration", "Homepage stats", Users, "/admin/settings?section=about"],
+  ["Homepage figures", "About stats · supporters, years running and days of events", Users, "/admin/settings?section=figures"],
+  ["About & registration", "Homepage story, image and signups", Users, "/admin/settings?section=about"],
   ["Footer & socials", "Profile links & credits", Settings, "/admin/settings?section=footer"],
 ].map(([label, detail, icon, path], index) => ({ label, detail, icon, path, index }));
 
